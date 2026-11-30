@@ -18,6 +18,7 @@
 #include "autoware/mppi_optimizer/first_order_dubins_mppi_interface.hpp"
 #include "autoware/mppi_optimizer/first_order_dubins_mppi_vehicle_params.hpp"
 
+#include <autoware_perception_msgs/msg/predicted_objects.hpp>
 #include <autoware_perception_msgs/msg/tracked_objects.hpp>
 #include <autoware_planning_msgs/msg/trajectory.hpp>
 
@@ -30,6 +31,7 @@ struct InputCollisionConditions
 {
   bool road_border{false};
   bool static_object{false};
+  bool dynamic_object{false};
 };
 
 /**
@@ -54,21 +56,31 @@ struct InputCollisionResult
   bool road_border{false};
   bool static_object{false};
   bool vegetation{false};
+  bool dynamic_object{false};
 
-  [[nodiscard]] bool triggered() const { return road_border || static_object || vegetation; }
+  [[nodiscard]] bool triggered() const
+  {
+    return road_border || static_object || vegetation || dynamic_object;
+  }
 };
 
 /**
  * Check the input prefix that MPPI can replace, using the optimizer's collision geometry
  * inflated by the supplied activation margins.
- * The object argument contains stationary avoidance targets selected by the modifier plugin.
+ *
+ * - `static_objects` are stationary avoidance targets checked at their current pose.
+ * - `predicted_objects` are moving targets checked against time-aligned predicted poses
+ *   (or constant-velocity fallback when a path is missing). `dynamic_obstacle_horizon_s`
+ *   caps the prediction time; zero uses the full modifiable prefix (same as the cost horizon).
  */
 [[nodiscard]] InputCollisionResult checkInputTrajectoryCollisions(
   const autoware_planning_msgs::msg::Trajectory & trajectory,
   const autoware_perception_msgs::msg::TrackedObjects & static_objects,
   const std::vector<Segment> & road_borders, const FirstOrderDubinsMppiVehicleParams & vehicle,
   ObstacleMargin obstacle_margin, float road_border_margin, InputCollisionConditions conditions,
-  const std::vector<VegetationPoint> & vegetation_points = {}, float vegetation_margin = 0.0F);
+  const std::vector<VegetationPoint> & vegetation_points = {}, float vegetation_margin = 0.0F,
+  const autoware_perception_msgs::msg::PredictedObjects * predicted_objects = nullptr,
+  float dynamic_obstacle_horizon_s = 0.0F);
 
 }  // namespace autoware::mppi_optimizer
 
