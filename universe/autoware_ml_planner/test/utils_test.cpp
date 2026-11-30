@@ -35,8 +35,9 @@ TEST(InitialNoiseTest, FillsEachBatchSampleAtItsOwnScale)
   EXPECT_EQ(noise.dimension(), INITIAL_NOISE_SHAPE.size());
   auto expected_shape = INITIAL_NOISE_SHAPE;
   expected_shape.front() = 2;
-  EXPECT_TRUE(std::equal(
-    noise.shape().begin(), noise.shape().end(), expected_shape.begin(), expected_shape.end()));
+  EXPECT_TRUE(
+    std::equal(
+      noise.shape().begin(), noise.shape().end(), expected_shape.begin(), expected_shape.end()));
   const auto sample_boundary = noise.begin() + noise.size() / 2;
   EXPECT_TRUE(std::all_of(noise.begin(), sample_boundary, [](float value) {
     return value == 0.0F && !std::signbit(value);
