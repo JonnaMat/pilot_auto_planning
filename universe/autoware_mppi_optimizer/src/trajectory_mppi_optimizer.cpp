@@ -386,16 +386,20 @@ ObstacleMargin input_activation_obstacle_margin(const trajectory_mppi_optimizer:
 
 InputCollisionResult check_input_collision_triggers(
   const Trajectory & input, const TrackedObjects & static_objects,
-  const std::vector<Segment> & road_borders, const std::vector<VegetationPoint> & vegetation_points,
-  const std::string & map_frame, const FirstOrderDubinsMppiVehicleParams & vehicle,
+  const PredictedObjects & predicted_objects, const std::vector<Segment> & road_borders,
+  const std::vector<VegetationPoint> & vegetation_points, const std::string & map_frame,
+  const FirstOrderDubinsMppiVehicleParams & vehicle,
   const trajectory_mppi_optimizer::Params & params)
 {
-  if (!params.trigger_on_road_border_collision && !params.trigger_on_static_object_collision) {
+  if (
+    !params.trigger_on_road_border_collision && !params.trigger_on_static_object_collision &&
+    !params.trigger_on_dynamic_object_collision) {
     return {};
   }
   if (
     (params.trigger_on_road_border_collision && params.ignore_road_borders) ||
-    (params.trigger_on_static_object_collision && params.ignore_obstacles)) {
+    ((params.trigger_on_static_object_collision || params.trigger_on_dynamic_object_collision) &&
+     params.ignore_obstacles)) {
     throw std::invalid_argument(
       "An enabled MPPI input collision trigger cannot use ignored collision geometry");
   }
@@ -404,21 +408,25 @@ InputCollisionResult check_input_collision_triggers(
     (params.trigger_on_road_border_collision && !map_frame.empty() &&
      input.header.frame_id != map_frame) ||
     (params.trigger_on_static_object_collision && !static_objects.header.frame_id.empty() &&
-     input.header.frame_id != static_objects.header.frame_id)) {
+     input.header.frame_id != static_objects.header.frame_id) ||
+    (params.trigger_on_dynamic_object_collision && !predicted_objects.header.frame_id.empty() &&
+     input.header.frame_id != predicted_objects.header.frame_id)) {
     throw std::invalid_argument("MPPI input collision geometry has mismatched coordinate frames");
   }
 
   const auto collision = checkInputTrajectoryCollisions(
-    input, static_objects, road_borders, vehicle,
-    input_activation_obstacle_margin(params),
+    input, static_objects, road_borders, vehicle, input_activation_obstacle_margin(params),
     input_activation_margin(
       params.road_border_collision_margin, params.road_border_safe_margin,
       params.use_soft_margins_for_input_collision),
-    {params.trigger_on_road_border_collision, params.trigger_on_static_object_collision},
+    {params.trigger_on_road_border_collision, params.trigger_on_static_object_collision,
+     params.trigger_on_dynamic_object_collision},
     vegetation_points,
     input_activation_margin(
       params.vegetation_collision_margin, params.vegetation_safe_margin,
-      params.use_soft_margins_for_input_collision));
+      params.use_soft_margins_for_input_collision),
+    params.trigger_on_dynamic_object_collision ? &predicted_objects : nullptr,
+    static_cast<float>(params.dynamic_obstacle_horizon_s));
   return collision;
 }
 
@@ -619,7 +627,8 @@ ProcessingResult TrajectoryMppiOptimizer::process(
 
     if (
       params_.optimize_only_on_input_collision && !params_.trigger_on_road_border_collision &&
-      !params_.trigger_on_static_object_collision) {
+      !params_.trigger_on_static_object_collision &&
+      !params_.trigger_on_dynamic_object_collision) {
       constexpr auto level = diagnostic_msgs::msg::DiagnosticStatus::OK;
       return skip_optimization(
         level, "MPPI skipped: no input collision conditions enabled", data.candidate_header);
@@ -768,8 +777,16 @@ ProcessingResult TrajectoryMppiOptimizer::process(
         return skip_optimization(
           level, "MPPI input trajectory has fewer than 2 points", input.header);
       }
+      PredictedObjects dynamic_predictions;
+      if (params_.trigger_on_dynamic_object_collision) {
+        const PredictedObjects empty_predictions;
+        const auto & predictions_in =
+          data.predicted_objects ? *data.predicted_objects : empty_predictions;
+        dynamic_predictions =
+          predictionsForTrackedObjects(driving_along_targets, predictions_in);
+      }
       const auto collision = check_input_collision_triggers(
-        input, avoidance_targets, mppi_road_borders, vegetation_points,
+        input, avoidance_targets, dynamic_predictions, mppi_road_borders, vegetation_points,
         data.lanelet_map_bin->header.frame_id, *vehicle_params_, params_);
       const auto activation_source = input_collision_activation_hold_.update(
         collision.triggered(), get_clock()->now().seconds(),
@@ -789,6 +806,7 @@ ProcessingResult TrajectoryMppiOptimizer::process(
         if (collision.road_border) append_reason("road border");
         if (collision.static_object) append_reason("stationary avoidance target");
         if (collision.vegetation) append_reason("vegetation");
+        if (collision.dynamic_object) append_reason("dynamic object prediction");
         RCLCPP_WARN(get_logger(), "MPPI activated by input collision with %s", reasons.c_str());
       }
     }
@@ -1105,7 +1123,8 @@ void TrajectoryMppiOptimizer::prepare_scene_parameters()
                                 static_cast<double>(cost_params.vegetation_safe_margin) +
                                 params_.boundary_threshold + 0.5;
   if (
-    params_.optimize_only_on_input_collision && params_.trigger_on_static_object_collision &&
+    params_.optimize_only_on_input_collision &&
+    (params_.trigger_on_static_object_collision || params_.trigger_on_dynamic_object_collision) &&
     params_.use_soft_margins_for_input_collision) {
     const auto obstacle_activation_margin = input_activation_obstacle_margin(params_);
     const double activation_margin = std::max(
