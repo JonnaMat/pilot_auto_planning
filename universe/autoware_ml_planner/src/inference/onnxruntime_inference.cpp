@@ -93,7 +93,7 @@ std::vector<int64_t> input_shape(const std::string & name, const size_t size)
 }
 
 std::unordered_map<std::string, std::vector<float>> make_inputs(
-  const preprocess::TensorMap & input_data_map)
+  const t4scene::ml_planner::TensorMap & input_data_map)
 {
   static const std::vector<std::string> names = {
     "initial_noise",
@@ -160,9 +160,8 @@ std::unordered_map<std::string, std::vector<float>> OrtModel::run(
     names.push_back(name);
     name_ptrs.push_back(names.back().c_str());
     const auto shape = input_shape(name, data.size());
-    tensors.push_back(
-      Ort::Value::CreateTensor<float>(
-        memory_info_, const_cast<float *>(data.data()), data.size(), shape.data(), shape.size()));
+    tensors.push_back(Ort::Value::CreateTensor<float>(
+      memory_info_, const_cast<float *>(data.data()), data.size(), shape.data(), shape.size()));
   }
   std::vector<const char *> output_ptrs;
   for (const auto & name : output_names) output_ptrs.push_back(name.c_str());
@@ -185,7 +184,8 @@ OnnxruntimeSingleStepInference::OnnxruntimeSingleStepInference(
 {
 }
 
-InferenceResult OnnxruntimeSingleStepInference::infer(const preprocess::TensorMap & input_data_map)
+InferenceResult OnnxruntimeSingleStepInference::infer(
+  const t4scene::ml_planner::TensorMap & input_data_map)
 {
   const auto start = std::chrono::steady_clock::now();
   try {

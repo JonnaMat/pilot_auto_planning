@@ -13,11 +13,11 @@
 // limitations under the License.
 
 #include "autoware/ml_planner/dimensions.hpp"
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
 
 #include <autoware/lanelet2_utils/conversion.hpp>
 #include <autoware_test_utils/autoware_test_utils.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <t4scene_ml_planner/map.hpp>
 
 #include <autoware_map_msgs/msg/lanelet_map_bin.hpp>
 
@@ -33,8 +33,8 @@
 #include <string>
 #include <vector>
 
-using autoware::ml_planner::convert_to_internal_lanelet_map;
 using autoware_map_msgs::msg::LaneletMapBin;
+using t4scene::ml_planner::convert_to_internal_lanelet_map;
 
 class LaneletIntegrationTest : public ::testing::Test
 {
@@ -62,7 +62,7 @@ protected:
 
 TEST_F(LaneletIntegrationTest, ConvertToLaneSegmentsBasic)
 {
-  using autoware::ml_planner::POINTS_PER_SEGMENT;
+  using t4scene::ml_planner::POINTS_PER_SEGMENT;
   auto lane_segments = convert_to_internal_lanelet_map(lanelet_map_ptr_);
 
   // Basic assertions
@@ -279,15 +279,15 @@ TEST_F(LaneletIntegrationTest, CheckReasonableCoordinateRanges)
 
 TEST_F(LaneletIntegrationTest, LaneTensorHoldsBoundaryPoints)
 {
-  using autoware::ml_planner::LB_X;
-  using autoware::ml_planner::LB_Y;
-  using autoware::ml_planner::NUM_SEGMENTS_IN_LANE;
-  using autoware::ml_planner::POINTS_PER_SEGMENT;
-  using autoware::ml_planner::RB_X;
-  using autoware::ml_planner::RB_Y;
-  using autoware::ml_planner::SEGMENT_POINT_DIM;
+  using t4scene::ml_planner::LB_X;
+  using t4scene::ml_planner::LB_Y;
+  using t4scene::ml_planner::NUM_SEGMENTS_IN_LANE;
+  using t4scene::ml_planner::POINTS_PER_SEGMENT;
+  using t4scene::ml_planner::RB_X;
+  using t4scene::ml_planner::RB_Y;
+  using t4scene::ml_planner::SEGMENT_POINT_DIM;
 
-  const autoware::ml_planner::preprocess::LaneSegmentContext context(lanelet_map_ptr_);
+  const t4scene::ml_planner::LaneSegmentContext context(lanelet_map_ptr_);
   const auto lane_segments = convert_to_internal_lanelet_map(lanelet_map_ptr_);
   ASSERT_FALSE(lane_segments.lane_segments.empty());
 
