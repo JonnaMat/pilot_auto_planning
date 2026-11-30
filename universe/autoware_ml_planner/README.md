@@ -30,6 +30,8 @@ ros2 launch autoware_launch planning_simulator.launch.xml \
   planning_setting:=ml_planner
 ```
 
+If ROS time jumps backward during replay, the node starts a new observation history. It keeps the loaded map and model and waits for fresh inputs, including the route.
+
 ## Features
 
 - **Diffusion-based trajectory generation** for flexible and robust planning

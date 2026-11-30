@@ -15,6 +15,7 @@
 #include "autoware/ml_planner/ml_planner_node.hpp"
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
+#include <autoware_test_utils/autoware_test_utils.hpp>
 
 #include <gtest/gtest.h>
 #include <rcl/time.h>
@@ -83,6 +84,15 @@ protected:
     std::shared_ptr<void> data = msg;
     node_->sub_tracked_objects_->handle_message(data, rclcpp::MessageInfo{});
   }
+
+  void receive_map()
+  {
+    const auto path = autoware::test_utils::get_absolute_path_to_lanelet_map(
+      "autoware_ml_planner", "lanelet2_map.osm");
+    node_->on_map(std::make_shared<HADMapBin>(autoware::test_utils::make_map_bin_msg(path, 1.0)));
+  }
+
+  bool map_loaded() const { return node_->core_->is_map_loaded(); }
 
   void prune_history() { node_->discard_scene_history(); }
 
@@ -155,11 +165,48 @@ TEST_F(OnlineObservationTest, BackfillsMissingMeasurementsAtTheirReceiptCutoff)
   EXPECT_EQ(speed_at(9, 22), 99.0);
   EXPECT_EQ(speed_at(10, 22), 10.0);
 
-  receive_odometry(18, 8, 8.0);
-  EXPECT_FALSE(speed_at(8, 22).has_value());
   receive_odometry(23, 11, 11.0);
   EXPECT_EQ(anchor(), 11);
   EXPECT_EQ(speed_at(9, 23), 99.0);
+}
+
+TEST_F(OnlineObservationTest, StartsFreshWhenTheRosClockRewinds)
+{
+  receive_map();
+  ASSERT_TRUE(map_loaded());
+  receive_odometry(120, 120, 10.0);
+  receive_route(120, 120, 101);
+  receive_acceleration(120, 120, 7.0);
+  ASSERT_TRUE(route_window(120).active_route);
+  ASSERT_TRUE(longitudinal_acceleration());
+
+  receive_odometry(10, 10, 2.0);
+  ASSERT_EQ(anchor(), 10);
+  EXPECT_TRUE(map_loaded());
+  EXPECT_EQ(speed_at(10, 10), 2.0);
+  EXPECT_FALSE(route_window(10).active_route);
+  EXPECT_FALSE(longitudinal_acceleration());
+
+  receive_acceleration(10, 10, 3.0);
+  EXPECT_EQ(longitudinal_acceleration(), 3.0);
+  receive_route(11, 10, 202);
+  const auto restored = route_window(11);
+  ASSERT_TRUE(restored.active_route);
+  EXPECT_EQ(restored.active_route->goal_pose.position.x, 202.0);
+
+  // Crossing the original clock value again must not resurrect the old observations.
+  receive_odometry(120, 120, 20.0);
+  EXPECT_EQ(speed_at(120, 120), 20.0);
+  ASSERT_TRUE(route_window(120).active_route);
+  EXPECT_EQ(route_window(120).active_route->goal_pose.position.x, 202.0);
+
+  // A transient-local route can be the first and only route message in the next replay.
+  receive_route(5, 5, 303);
+  receive_odometry(6, 6, 3.0);
+  ASSERT_EQ(anchor(), 6);
+  const auto route_first = route_window(6);
+  ASSERT_TRUE(route_first.active_route);
+  EXPECT_EQ(route_first.active_route->goal_pose.position.x, 303.0);
 }
 
 TEST_F(OnlineObservationTest, ReappliesTheMainRouteWithItsOriginalStamp)

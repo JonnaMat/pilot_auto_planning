@@ -183,6 +183,9 @@ public:
 
   const Eigen::Matrix4d & ego_to_map() const { return ego_to_map_; }
 
+  /// Discard observations and decisions belonging to the previous ROS clock epoch.
+  void reset_temporal_state();
+
   void update_traffic_signal_debug(
     const autoware_perception_msgs::msg::TrafficLightGroupArray & message);
 
@@ -260,6 +263,8 @@ private:
   std::unique_ptr<Inference> ml_planner_inference_{nullptr};
 
 #ifdef AUTOWARE_ML_PLANNER_USE_ACADOS
+  void configure_trajectory_optimizer();
+
   // acados-based trajectory optimization (nullptr when disabled by parameter)
   std::unique_ptr<optimization::TrajectoryOptimizer> trajectory_optimizer_{nullptr};
 #endif

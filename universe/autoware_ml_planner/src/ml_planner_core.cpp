@@ -135,10 +135,7 @@ MLPlannerCore::MLPlannerCore(const MLPlannerParams & params, const VehicleInfo &
       "batch_size must be 1 or 2 and noise_scale must contain exactly batch_size values");
   }
 #ifdef AUTOWARE_ML_PLANNER_USE_ACADOS
-  if (params_.trajectory_optimization.enable) {
-    trajectory_optimizer_ = std::make_unique<optimization::TrajectoryOptimizer>(
-      params_.trajectory_optimization, vehicle_info, static_cast<size_t>(params_.batch_size));
-  }
+  configure_trajectory_optimizer();
 #endif
   if (params_.road_border_avoidance.enable) {
     road_border_avoidance_ = std::make_unique<postprocess::RoadBorderAvoidance>(
@@ -193,11 +190,7 @@ void MLPlannerCore::update_params(const MLPlannerParams & params)
 
 #ifdef AUTOWARE_ML_PLANNER_USE_ACADOS
   if (rebuild_optimizer) {
-    trajectory_optimizer_.reset();
-    if (params_.trajectory_optimization.enable) {
-      trajectory_optimizer_ = std::make_unique<optimization::TrajectoryOptimizer>(
-        params_.trajectory_optimization, vehicle_info_, static_cast<size_t>(params_.batch_size));
-    }
+    configure_trajectory_optimizer();
   }
 #endif
 
@@ -211,6 +204,32 @@ void MLPlannerCore::update_params(const MLPlannerParams & params)
       }
     }
   }
+}
+
+#ifdef AUTOWARE_ML_PLANNER_USE_ACADOS
+void MLPlannerCore::configure_trajectory_optimizer()
+{
+  if (params_.trajectory_optimization.enable) {
+    trajectory_optimizer_ = std::make_unique<optimization::TrajectoryOptimizer>(
+      params_.trajectory_optimization, vehicle_info_, static_cast<size_t>(params_.batch_size));
+  } else {
+    trajectory_optimizer_.reset();
+  }
+}
+#endif
+
+void MLPlannerCore::reset_temporal_state()
+{
+  odometry_.reset();
+  route_ptr_.reset();
+  ego_to_map_.setIdentity();
+  selected_agents_.clear();
+  traffic_signals_history_.clear();
+  turn_indicator_hold_ = {};
+#ifdef AUTOWARE_ML_PLANNER_USE_ACADOS
+  // The solver, its warm starts and its latched goal belong to the previous epoch.
+  configure_trajectory_optimizer();
+#endif
 }
 
 void MLPlannerCore::set_map(const std::shared_ptr<const lanelet::LaneletMap> & lanelet_map_ptr)

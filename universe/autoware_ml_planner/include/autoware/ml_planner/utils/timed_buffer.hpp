@@ -61,6 +61,8 @@ public:
     }
   }
 
+  void clear() { msgs_.clear(); }
+
   /// Chronological messages within the time window.
   [[nodiscard]] const std::deque<MsgT> & msgs() const { return msgs_; }
 

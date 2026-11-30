@@ -179,6 +179,7 @@ void MLPlanner::on_start_service(
   const std_srvs::srv::SetBool::Request::SharedPtr request,
   const std_srvs::srv::SetBool::Response::SharedPtr response)
 {
+  observe_receipt_time(get_clock()->now().nanoseconds());
   start_velocity_override_enabled_ = request->data;
   RCLCPP_INFO(
     get_logger(), "Start service: ego velocity override %s",
@@ -709,20 +710,29 @@ void MLPlanner::publish_debug_markers(
   }
 }
 
-bool MLPlanner::advance_receipt_time(const int64_t received_ns)
+void MLPlanner::observe_receipt_time(const int64_t received_ns)
 {
+  // Callback receipt times use the node clock. A backward jump starts a new replay epoch,
+  // whereas a late message header still belongs to the current epoch.
   if (received_ns < latest_receipt_ns_) {
-    return false;
+    scene_builder_->reset();
+    odometry_.reset();
+    odometry_received_ns_ = 0;
+    tracked_batches_.clear();
+    newest_acceleration_ns_.reset();
+    longitudinal_acceleration_.reset();
+    start_velocity_override_enabled_ = false;
+    core_->reset_temporal_state();
   }
   latest_receipt_ns_ = received_ns;
-  return true;
 }
 
 template <typename Msg>
 bool MLPlanner::ingest_periodic(
   const Msg & msg, const builtin_interfaces::msg::Time & stamp, const int64_t received_ns)
 {
-  if (!advance_receipt_time(received_ns) || stamp.sec < 0 || stamp.nanosec >= 1'000'000'000U) {
+  observe_receipt_time(received_ns);
+  if (stamp.sec < 0 || stamp.nanosec >= 1'000'000'000U) {
     return false;
   }
   const auto stamp_ns = rclcpp::Time(stamp).nanoseconds();
@@ -788,9 +798,8 @@ void MLPlanner::subscribe_scene_inputs()
     "~/input/acceleration", rclcpp::QoS{1}, [this](Acceleration::ConstSharedPtr msg) {
       const auto received_ns = get_clock()->now().nanoseconds();
       const auto & stamp = msg->header.stamp;
-      if (
-        !advance_receipt_time(received_ns) || !has_recent_odometry(received_ns) || stamp.sec < 0 ||
-        stamp.nanosec >= 1'000'000'000U) {
+      observe_receipt_time(received_ns);
+      if (!has_recent_odometry(received_ns) || stamp.sec < 0 || stamp.nanosec >= 1'000'000'000U) {
         return;
       }
       const auto stamp_ns = rclcpp::Time(stamp).nanoseconds();
@@ -810,9 +819,7 @@ void MLPlanner::subscribe_scene_inputs()
   sub_route_ = create_subscription<LaneletRoute>(
     "~/input/route", rclcpp::QoS{1}.transient_local(), [this](LaneletRoute::ConstSharedPtr msg) {
       const auto received_ns = get_clock()->now().nanoseconds();
-      if (!advance_receipt_time(received_ns)) {
-        return;
-      }
+      observe_receipt_time(received_ns);
       scene_builder_->ingest(*msg, received_ns);
     });
 }
@@ -898,9 +905,7 @@ void MLPlanner::on_timer()
   stop_watch_ptr_->tic("processing_time");
 
   const rclcpp::Time current_time(get_clock()->now());
-  if (!advance_receipt_time(current_time.nanoseconds())) {
-    return;
-  }
+  observe_receipt_time(current_time.nanoseconds());
   discard_scene_history();
 
   diagnostics_inference_->clear();

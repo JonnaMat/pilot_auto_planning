@@ -148,7 +148,7 @@ private:
   template <typename Msg>
   bool ingest_periodic(
     const Msg & msg, const builtin_interfaces::msg::Time & stamp, int64_t received_ns);
-  bool advance_receipt_time(int64_t received_ns);
+  void observe_receipt_time(int64_t received_ns);
   bool has_recent_odometry(int64_t received_ns) const;
   void discard_scene_history();
 
