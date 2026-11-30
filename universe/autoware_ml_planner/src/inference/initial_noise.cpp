@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <random>
+#include <vector>
 
 namespace autoware::ml_planner
 {
