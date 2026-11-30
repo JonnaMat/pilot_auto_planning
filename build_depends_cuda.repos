@@ -10,4 +10,4 @@ repositories:
   vendor/T4Scene:
     type: git
     url: https://github.com/tier4/T4Scene.git
-    version: f1327ac4dbbb70cb27b4f1ff8e1be42564371fe7
+    version: 5fe35d3c4607801e9ee26d6da74ea28f427b9520
