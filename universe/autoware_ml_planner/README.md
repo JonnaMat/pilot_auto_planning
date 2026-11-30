@@ -21,7 +21,7 @@ It is implemented as a ROS 2 component node, making it easy to integrate into Au
 ### (1) Prerequisites
 
 The node uses the official T4Scene generator to build decision windows from ROS topics.
-The [shared T4Scene adapter](https://github.com/tier4/T4Scene/pull/16) converts each window to model input tensors. Build the workspace with the pinned [T4Scene dependency](../../build_depends_cuda.repos).
+The shared `t4scene_ml_planner` adapter converts each window to model input tensors. Import the pinned SDK from the [CUDA build dependencies](../../build_depends_cuda.repos) before building the planner.
 
 Configure `model.base_model_directory` and `model.onnx_model_filename` in `config/ml_planner.param.yaml` to point to the deployed model.
 Place its `metadata.json` in the same directory as the ONNX file. This component expects model major version 7.
