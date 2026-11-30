@@ -9,6 +9,7 @@
       optimize_only_on_input_collision: false
       trigger_on_road_border_collision: true
       trigger_on_static_object_collision: true
+      trigger_on_dynamic_object_collision: true
       use_soft_margins_for_input_collision: false
       min_input_collision_activation_duration_s: 0.0
       limit_velocity_from_map: false
