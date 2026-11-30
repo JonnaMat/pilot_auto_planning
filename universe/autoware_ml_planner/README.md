@@ -2,31 +2,21 @@
 
 ## Overview
 
-The **Autoware ML Planner** is a trajectory generation module for autonomous vehicles, designed to work within the [Autoware](https://autoware.org/) ecosystem. It leverages the [ML Planner](https://github.com/ZhengYinan-AIR/Diffusion-Planner) model, as described in the paper ["Diffusion-Based Planning for Autonomous Driving with Flexible Guidance"](https://arxiv.org/abs/2501.15564) by Zheng et al. <!-- cSpell:ignore Zheng -->
-
-This planner generates smooth, feasible, and safe trajectories by considering:
-
-- Dynamic and static obstacles
-- Vehicle kinematics
-- User-defined constraints
-- Lanelet2 map context
-- Traffic signals and speed limits
-
-It is implemented as a ROS 2 component node, making it easy to integrate into Autoware-based stacks. The node is aimed at working within the proposed [Autoware new planning framework](https://github.com/tier4/new_planning_framework).
-
----
+The Autoware ML Planner is a ROS 2 component that generates trajectories with an ML-Planner 7.0 ONNX model. At each planning decision, it builds a T4Scene window from the vehicle, perception and route messages received so far. The shared ML-Planner adapter combines the window with the Lanelet2 map to produce the same model input format used in offline evaluation. The node runs inference and publishes trajectories, predicted objects and turn indicators.
 
 ## How to use
 
-### (1) Prerequisites
+### (1) Build the planner and install the model
 
-The node uses the official T4Scene generator to build decision windows from ROS topics.
-The shared `t4scene_ml_planner` adapter converts each window to model input tensors. Import the pinned SDK from the [CUDA build dependencies](../../build_depends_cuda.repos) before building the planner.
+Use an Autoware CUDA workspace with TensorRT and the T4Scene revision pinned in the [CUDA dependency manifest](../../build_depends_cuda.repos). From the workspace root, build the planner together with its SDK dependencies and source the result.
 
-Configure `model.base_model_directory` and `model.onnx_model_filename` in `config/ml_planner.param.yaml` to point to the deployed model.
-Place its `metadata.json` in the same directory as the ONNX file. This component expects model major version 7.
+```bash
+colcon build --packages-up-to autoware_ml_planner --cmake-args -DCMAKE_BUILD_TYPE=Release
+source install/setup.bash
+ros2 pkg executables autoware_ml_planner
+```
 
-This can be downloaded by following [Download artifacts](https://github.com/autowarefoundation/autoware/blob/main/ansible/roles/artifacts/README.md#download-artifacts).
+The build installs the `autoware_ml_planner_node` executable and its [online sampling profile](config/t4scene_online.yaml). Install the model and its matching `metadata.json` in the directory selected by `model.base_model_directory`. The default ONNX filename is `ml_planner_sampler.onnx`. Use the major-version-7 model bundle provided for your deployment. See the [model metadata requirements](#onnx-model-and-versioning).
 
 ### (2) Launch the planning simulator
 
@@ -60,7 +50,7 @@ ros2 launch autoware_launch planning_simulator.launch.xml \
 
   [![Traffic Light Support](media/traffic_light_support.gif)](media/traffic_light_support.gif)
 
-- **ONNX Runtime** inference for fast neural network execution
+- **TensorRT** inference with an optional ONNX Runtime backend
 - **ROS 2 publishers** for planned trajectories, predicted objects, and debug markers
 
 ---
@@ -118,6 +108,7 @@ Parameters can be set via YAML (see `config/ml_planner.param.yaml`).
 | `~/input/route`           | autoware_planning_msgs/msg/LaneletRoute             | Route information                                                                 |
 | `~/input/turn_indicators` | autoware_vehicle_msgs/msg/TurnIndicatorsReport      | Turn indicator information                                                        |
 | `~/input/steering_status` | autoware_vehicle_msgs/msg/SteeringReport            | Measured steering angle for ego history preprocessing and trajectory optimization |
+| `~/input/acceleration`    | geometry_msgs/msg/AccelWithCovarianceStamped        | Measured longitudinal acceleration for the trajectory optimizer                   |
 
 ## Services
 
@@ -162,7 +153,7 @@ A `metadata.json` must be placed in the same directory as the ONNX model:
 
 ```json
 {
-  "major_version": 6,
+  "major_version": 7,
   "onnx_sha256": "<sha256sum of the ONNX model>"
 }
 ```
@@ -189,18 +180,18 @@ The route is given as `route_waypoints` (1 x 25 x 4): x, y, cos, sin of the rout
   Incremented when **only the weight files are updated**.
   As long as the major version matches, the node remains compatible, and the new model can be used directly.
 
-To download the latest model, follow [Download artifacts](https://github.com/autowarefoundation/autoware/blob/main/ansible/roles/artifacts/README.md#download-artifacts).
+### Earlier model versions
 
-### Model Version History
+These releases document the evolution of the model. This node requires major version 7.
 
-| Version | Release Date | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                    | ROS Node Compatibility |
-| ------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| **0.1** | 2025/07/05   | - First public release<br>- Route planning based on TIER IV real data                                                                                                                                                                                                                                                                                                                                                                    | NG                     |
-| **1.0** | 2025/09/12   | - Route Termination learning<br>- Output turn-signal (indicator) <br>- Lane type integration in HD map for improved accuracy<br>- Added datasets:<br>&nbsp;&nbsp;- Synthetic Data: **4.0M points**<br>&nbsp;&nbsp;- Real Data: **1.5M points**                                                                                                                                                                                           | NG                     |
-| **2.0** | 2025/11/26   | - Increased the number of acceptable lane types ("crosswalk", "pedestrian_lane" and "walkway") for left and right boundaries. <br>- Added `Polygon` and `LineString` as acceptable input types. <br>- Increased the maximum length of each history record to 3 seconds. <br>- Added support for turn_indicator as an input (this is just an interface, not used in v2.0 weights). <br>- Increased `NUM_SEGMENTS_IN_LANE` from 70 to 140. | NG                     |
-| **3.0** | 2026/01/09   | - Added `TURN_INDICATOR_OUTPUT_KEEP` to allow the model to focus on the timing of status change. <br>- Conducted Supervised Fine-Tuning (SFT) with carefully filtered data. <br>- Increased the encoder layers from 3 to 6.                                                                                                                                                                                                              | OK                     |
-| **3.1** | 2026/03/05   | - ONNX simplified model for faster TRT engine build and reduced GPU memory. <br>- Same weights as v3.0 (no retraining).                                                                                                                                                                                                                                                                                                                  | OK                     |
-| **4.0** | 2026/03/23   | - Added `delay` input for Real-Time Chunking (RTC): reuses first N timesteps from the previous prediction for trajectory continuity. <br>- Added one-hot type encoding for polygons (`intersection_area`) and line strings (`stop_line`, `road_border`). <br>- Increased `NUM_LINE_STRINGS` from 10 to 60. <br>- Added line string resampling (`line_string_max_step_m`). <br>- Added debug visualization for line strings.              | OK                     |
+| Version | Release Date | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0.1** | 2025/07/05   | - First public release<br>- Route planning based on TIER IV real data                                                                                                                                                                                                                                                                                                                                                                    |
+| **1.0** | 2025/09/12   | - Route Termination learning<br>- Output turn-signal (indicator) <br>- Lane type integration in HD map for improved accuracy<br>- Added datasets:<br>&nbsp;&nbsp;- Synthetic Data: **4.0M points**<br>&nbsp;&nbsp;- Real Data: **1.5M points**                                                                                                                                                                                           |
+| **2.0** | 2025/11/26   | - Increased the number of acceptable lane types ("crosswalk", "pedestrian_lane" and "walkway") for left and right boundaries. <br>- Added `Polygon` and `LineString` as acceptable input types. <br>- Increased the maximum length of each history record to 3 seconds. <br>- Added support for turn_indicator as an input (this is just an interface, not used in v2.0 weights). <br>- Increased `NUM_SEGMENTS_IN_LANE` from 70 to 140. |
+| **3.0** | 2026/01/09   | - Added `TURN_INDICATOR_OUTPUT_KEEP` to allow the model to focus on the timing of status change. <br>- Conducted Supervised Fine-Tuning (SFT) with carefully filtered data. <br>- Increased the encoder layers from 3 to 6.                                                                                                                                                                                                              |
+| **3.1** | 2026/03/05   | - ONNX simplified model for faster TRT engine build and reduced GPU memory. <br>- Same weights as v3.0 (no retraining).                                                                                                                                                                                                                                                                                                                  |
+| **4.0** | 2026/03/23   | - Added `delay` input for Real-Time Chunking (RTC): reuses first N timesteps from the previous prediction for trajectory continuity. <br>- Added one-hot type encoding for polygons (`intersection_area`) and line strings (`stop_line`, `road_border`). <br>- Increased `NUM_LINE_STRINGS` from 10 to 60. <br>- Added line string resampling (`line_string_max_step_m`). <br>- Added debug visualization for line strings.              |
 
 ---
 
@@ -215,7 +206,7 @@ To download the latest model, follow [Download artifacts](https://github.com/aut
 
 - [ML Planner (original repo)](https://github.com/ZhengYinan-AIR/Diffusion-Planner)
 - [Diffusion planner (our fork of the previous repo, used to train the model)](https://github.com/tier4/Diffusion-Planner)
-- ["Diffusion-Based Planning for Autonomous Driving with Flexible Guidance"](https://arxiv.org/abs/2309.00615)
+- ["Diffusion-Based Planning for Autonomous Driving with Flexible Guidance"](https://arxiv.org/abs/2501.15564)
 
 ---
 
