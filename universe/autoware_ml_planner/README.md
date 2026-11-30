@@ -127,6 +127,12 @@ Parameters can be set via YAML (see `config/ml_planner.param.yaml`).
 | `~/input/turn_indicators` | autoware_vehicle_msgs/msg/TurnIndicatorsReport      | Turn indicator information                                                                                             |
 | `~/input/steering_status` | autoware_vehicle_msgs/msg/SteeringReport            | Measured steering angle (ego history preprocessing and trajectory optimization; major version 6 models do not read it) |
 
+### Online sampling
+
+The node polls its ROS subscriptions at each planning tick and anchors the T4Scene window to the latest accepted odometry. The shared `diffusion_planner_adapter/config/window.yaml` profile resamples the polled history at 100 ms intervals. The online node requests only history and the current sample. For periodic inputs it keeps the first accepted payload at each measurement stamp. The most recently polled route stays active, even when its header stamp is older than the previous route. Planning skips a tick if no eligible tracking, steering or turn indicator observation supports the current row. The original acceleration sample still goes directly to the trajectory optimizer.
+
+Use a fresh planner instance when seeking backward or restarting bag playback with simulated time.
+
 ## Services
 
 | Service           | Type                 | Description                                                                                                                                                                                                                                                  |

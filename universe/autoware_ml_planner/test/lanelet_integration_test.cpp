@@ -13,11 +13,13 @@
 // limitations under the License.
 
 #include "autoware/ml_planner/ml_planner_core.hpp"
+#include "autoware/ml_planner/utils/utils.hpp"
 
 #include <autoware/lanelet2_utils/conversion.hpp>
 #include <autoware_test_utils/autoware_test_utils.hpp>
 #include <diffusion_planner_adapter/map.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <t4scene_generation/generator.hpp>
 
 #include <autoware_map_msgs/msg/lanelet_map_bin.hpp>
 
@@ -333,9 +335,7 @@ TEST(LaneletRouteTrafficLightIntegration, ReturnsMappedLightAndMarksExpiredRepor
   using autoware::ml_planner::MLPlannerCore;
   using autoware::ml_planner::MLPlannerParams;
   using autoware::ml_planner::Odometry;
-  using autoware::ml_planner::SteeringReport;
   using autoware::ml_planner::TrackedObjects;
-  using autoware::ml_planner::TurnIndicatorsReport;
   using autoware_perception_msgs::msg::TrafficLightElement;
   using autoware_perception_msgs::msg::TrafficLightGroupArray;
 
@@ -354,13 +354,20 @@ TEST(LaneletRouteTrafficLightIntegration, ReturnsMappedLightAndMarksExpiredRepor
   MLPlannerParams params{};
   params.batch_size = 1;
   params.noise_scale_list = {0.0};
-  params.traffic_light_group_msg_timeout_seconds = 0.2;
+  params.traffic_light_group_msg_timeout_seconds = 6.0;
   MLPlannerCore core(params, {});
   core.set_map(map);
 
   auto route = std::make_shared<LaneletRoute>();
-  route->segments.emplace_back().preferred_primitive.id = lane.id();
+  route->header.frame_id = "map";
+  route->header.stamp.sec = 1;
+  route->goal_pose.orientation.w = 1.0;
+  auto & segment = route->segments.emplace_back();
+  segment.preferred_primitive.id = lane.id();
+  segment.primitives = {segment.preferred_primitive};
   auto odometry = std::make_shared<Odometry>();
+  odometry->header.frame_id = "map";
+  odometry->child_frame_id = "base_link";
   odometry->header.stamp.sec = 1;
   odometry->pose.pose.orientation.w = 1.0;
   auto reports = std::make_shared<TrafficLightGroupArray>();
@@ -373,14 +380,49 @@ TEST(LaneletRouteTrafficLightIntegration, ReturnsMappedLightAndMarksExpiredRepor
   element.status = TrafficLightElement::SOLID_ON;
   element.confidence = 0.9F;
 
-  ASSERT_TRUE(core.update_buffer(
-    {odometry}, {std::make_shared<TrackedObjects>()}, {reports},
-    {std::make_shared<TurnIndicatorsReport>()}, {std::make_shared<SteeringReport>()}, route));
+  core.update_traffic_signal_debug(*reports);
+  t4scene::ros2::generation::SceneBuilder builder(
+    autoware::ml_planner::utils::scene_config_path(), 0);
+  constexpr int64_t second = 1'000'000'000;
+  ASSERT_TRUE(builder.ingest(*reports, second));
+  ASSERT_TRUE(builder.ingest(*route, second));
+  ASSERT_TRUE(builder.ingest(*odometry, second));
+  constexpr t4scene::Transform3D identity{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                                          0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0};
+  const auto compute = [&](const Odometry::ConstSharedPtr & current) {
+    const auto time = rclcpp::Time(current->header.stamp).nanoseconds();
+    builder.prune_window(time);
+    auto scene = builder.build_window(time, {"route-traffic-light"}, time);
+    scene.global_origin_3d = identity;
+    scene.ego->shape.emplace();
+    scene.ego->shape->length = 4.5;
+    scene.ego->shape->width = 2.0;
+    scene.ego->shape->wheel_base = 2.8;
+    scene.ego->shape->base_link_to_front = 3.5;
+    scene.map.emplace();
+    scene.map->global_origin_3d = identity;
+    scene.map->lanelet_map = map;
+    return core.create_input_data(scene, current, TrackedObjects{}, route);
+  };
+  const auto first = compute(odometry);
+  ASSERT_TRUE(first.has_value()) << first.error();
   EXPECT_EQ(core.get_first_traffic_light_on_route(), group);
 
   auto later = std::make_shared<Odometry>(*odometry);
-  later->header.stamp.sec = 2;
-  ASSERT_TRUE(core.update_buffer({later}, {}, {}, {}, {}, nullptr));
+  // The report is older than the 4.6 s Scene retention but still within the 6 s light timeout.
+  later->header.stamp.sec = 6;
+  ASSERT_TRUE(builder.ingest(*later, 6 * second));
+  const auto second_result = compute(later);
+  ASSERT_TRUE(second_result.has_value()) << second_result.error();
+  const auto & fresh_tensor = second_result->at("lane_traffic_light_past");
+  EXPECT_FLOAT_EQ(fresh_tensor(0, 0, 30, 0), 1.0F);  // GREEN at the anchor
+  EXPECT_EQ(core.get_first_traffic_light_on_route(), group);
+
+  later->header.stamp.sec = 8;
+  ASSERT_TRUE(builder.ingest(*later, 8 * second));
+  const auto third_result = compute(later);
+  ASSERT_TRUE(third_result.has_value()) << third_result.error();
+  EXPECT_FLOAT_EQ(third_result->at("lane_traffic_light_past")(0, 0, 30, 3), 1.0F);  // UNKNOWN
   const auto expired = core.get_first_traffic_light_on_route();
   EXPECT_EQ(expired.traffic_light_group_id, light_id);
   ASSERT_EQ(expired.elements.size(), 1U);
