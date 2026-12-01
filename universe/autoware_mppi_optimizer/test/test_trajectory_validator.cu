@@ -1301,9 +1301,9 @@ protected:
     params.ego_width = 1.0F;
     params.ego_axle_to_box_center = 0.0F;
     params.obstacle_collision_margin_lateral = collision_lateral;
-    params.obstacle_collision_margin_lateral_longitudinal = collision_longitudinal;
+    params.obstacle_collision_margin_longitudinal = collision_longitudinal;
     params.obstacle_safe_margin_lateral = safe_lateral;
-    params.obstacle_safe_margin_lateral_longitudinal = safe_longitudinal;
+    params.obstacle_safe_margin_longitudinal = safe_longitudinal;
     params.obstacle_barrier_weight = params.crash_contact_penalty;
     return params;
   }
