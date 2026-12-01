@@ -145,7 +145,7 @@ MLPlanner::MLPlanner(const rclcpp::NodeOptions & options)
   ego_shape_.base_link_to_front = vehicle_info_.max_longitudinal_offset_m;
   ego_shape_.base_link_to_rear_axle = 0.0;
   scene_builder_ =
-    std::make_unique<t4scene::ros2::generation::SceneBuilder>(utils::scene_config_path(), 0);
+    std::make_unique<t4scene::ros2::generation::SceneBuilder>(utils::scene_config_path());
   scene_retention_ns_ = scene_builder_->window_retention_ns();
 
   timer_ = rclcpp::create_timer(
@@ -715,7 +715,7 @@ void MLPlanner::poll_scene_inputs(const int64_t decision_ns)
 
   const auto anchor_ns = rclcpp::Time(odometry_->header.stamp).nanoseconds();
   const auto oldest_ns = anchor_ns - scene_retention_ns_;
-  scene_builder_->prune_window(anchor_ns);
+  scene_builder_->discard_before(oldest_ns);
   tracked_batches_.erase(tracked_batches_.begin(), tracked_batches_.lower_bound(oldest_ns));
 
   // Bounding both sides of the history keeps periodic inputs from growing indefinitely
@@ -743,10 +743,8 @@ void MLPlanner::poll_scene_inputs(const int64_t decision_ns)
       "no traffic signal received. traffic light info will not be updated");
   }
   for (const auto & msg : traffic_signals) {
-    // The signal timeout is applied by the model adapter. Even an older, newly
-    // polled report can supply the previous observation for this window.
-    if (in_window(msg->stamp, 0) && scene_builder_->ingest(*msg, decision_ns)) {
-      core_->update_traffic_signal_debug(*msg);
+    if (in_window(msg->stamp, oldest_ns)) {
+      scene_builder_->ingest(*msg, decision_ns);
     }
   }
   for (const auto & msg : sub_turn_indicators_.take_data()) {

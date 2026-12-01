@@ -131,7 +131,7 @@ TEST_F(OnlineObservationTest, PolledMessagesUseDecisionTimeAndKeepFirstPeriodicM
   EXPECT_FALSE(retains_tracking(10));
 }
 
-TEST_F(OnlineObservationTest, LateTrafficSignalRemainsAvailableAfterPolling)
+TEST_F(OnlineObservationTest, FreshTrafficSignalBecomesVisibleOnlyAfterPolling)
 {
   using autoware_perception_msgs::msg::TrafficLightGroupArray;
   auto source = std::make_shared<rclcpp::Node>("late_traffic_light_source");
@@ -146,12 +146,16 @@ TEST_F(OnlineObservationTest, LateTrafficSignalRemainsAvailableAfterPolling)
   auto signals = source->create_publisher<TrafficLightGroupArray>(
     "ml_planner/input/traffic_signals", rclcpp::QoS{10});
   TrafficLightGroupArray report;
-  report.stamp.sec = 10;
+  report.stamp.sec = 14;
+  report.stamp.nanosec = 900'000'000;
   publish_and_poll(*signals, report, 16, [&] {
     const auto scene = window(16).scene;
     return scene.traffic_lights &&
-           scene.traffic_lights->timestamps_ns->get(scene.current_index) == 10 * second;
+           scene.traffic_lights->timestamps_ns->get(scene.current_index) == 14'900'000'000;
   });
+  const auto before = window(15).scene;
+  ASSERT_TRUE(before.traffic_lights);
+  EXPECT_FALSE(before.traffic_lights->available.at(before.current_index));
 }
 
 TEST_F(OnlineObservationTest, RejectsInvalidTrafficLightTimeoutAtStartupAndRuntime)

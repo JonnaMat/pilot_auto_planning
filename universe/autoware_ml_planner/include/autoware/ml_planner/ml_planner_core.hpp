@@ -23,7 +23,6 @@
 #endif
 #include "autoware/ml_planner/postprocessing/postprocessing_utils.hpp"
 #include "autoware/ml_planner/postprocessing/road_border_avoidance.hpp"
-#include "autoware/ml_planner/utils/timed_buffer.hpp"
 
 #include <Eigen/Dense>
 #include <autoware/vehicle_info_utils/vehicle_info.hpp>
@@ -36,7 +35,6 @@
 #include <autoware_perception_msgs/msg/tracked_object.hpp>
 #include <autoware_perception_msgs/msg/tracked_objects.hpp>
 #include <autoware_perception_msgs/msg/traffic_light_group.hpp>
-#include <autoware_perception_msgs/msg/traffic_light_group_array.hpp>
 #include <autoware_planning_msgs/msg/lanelet_route.hpp>
 #include <autoware_planning_msgs/msg/trajectory.hpp>
 #include <autoware_vehicle_msgs/msg/steering_report.hpp>
@@ -183,9 +181,6 @@ public:
 
   const Eigen::Matrix4d & ego_to_map() const { return ego_to_map_; }
 
-  void update_traffic_signal_debug(
-    const autoware_perception_msgs::msg::TrafficLightGroupArray & message);
-
   /**
    * @brief Set the lanelet map context.
    *
@@ -252,6 +247,9 @@ public:
     const TensorMap & input_data_map, const std::string & data_key) const;
 
 private:
+  autoware_perception_msgs::msg::TrafficLightGroup select_first_traffic_light_on_route(
+    const t4scene::T4Scene & scene) const;
+
   // Parameters
   MLPlannerParams params_;
   VehicleInfo vehicle_info_;
@@ -274,12 +272,7 @@ private:
   Odometry::ConstSharedPtr odometry_;
   Eigen::Matrix4d ego_to_map_{Eigen::Matrix4d::Identity()};
 
-  // Raw signals are only used for the route traffic light debug topic.
-  utils::TimedBuffer<autoware_perception_msgs::msg::TrafficLightGroupArray>
-    traffic_signals_history_{
-      HISTORY_WINDOW_S, [](const autoware_perception_msgs::msg::TrafficLightGroupArray & msg) {
-        return rclcpp::Time(msg.stamp);
-      }};
+  autoware_perception_msgs::msg::TrafficLightGroup first_traffic_light_on_route_;
 
   // Lanelet map
   std::shared_ptr<const lanelet::LaneletMap> lanelet_map_ptr_;
