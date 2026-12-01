@@ -32,7 +32,7 @@ std::filesystem::path scene_config_path()
 {
   return std::filesystem::path{
            ament_index_cpp::get_package_share_directory("diffusion_planner_adapter")} /
-         "config/window.yaml";
+         "config/online.yaml";
 }
 
 namespace

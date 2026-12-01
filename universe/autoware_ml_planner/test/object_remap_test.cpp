@@ -70,7 +70,7 @@ protected:
   static ::diffusion_planner::adapter::SceneInputBuilderResult build_input(
     const TrackedObject & object)
   {
-    t4scene::ros2::generation::SceneBuilder builder(scene_config_path(), 0);
+    t4scene::ros2::generation::SceneBuilder builder(scene_config_path());
     constexpr int64_t anchor_ns = 4'000'000'000;
 
     const auto boundary = [](const double y) {

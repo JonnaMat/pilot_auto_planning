@@ -33,9 +33,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <limits>
-#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -222,12 +222,6 @@ void MLPlannerCore::set_map(const std::shared_ptr<const lanelet::LaneletMap> & l
   }
 }
 
-void MLPlannerCore::update_traffic_signal_debug(
-  const autoware_perception_msgs::msg::TrafficLightGroupArray & message)
-{
-  traffic_signals_history_.push_back(message);
-}
-
 ::diffusion_planner::adapter::TensorMapResult MLPlannerCore::create_input_data(
   const t4scene::T4Scene & scene, Odometry::ConstSharedPtr odometry,
   const TrackedObjects & tracked_objects, LaneletRoute::ConstSharedPtr route)
@@ -262,6 +256,7 @@ void MLPlannerCore::update_traffic_signal_debug(
 
   odometry_ = std::move(odometry);
   route_ptr_ = std::move(route);
+  first_traffic_light_on_route_ = select_first_traffic_light_on_route(scene);
   selected_agents_ = std::move(selected);
   ego_to_map_ = input->ego_to_map;
   const auto & single_input_data_map = input->tensors;
@@ -438,6 +433,12 @@ PlannerOutput MLPlannerCore::create_planner_output(
 autoware_perception_msgs::msg::TrafficLightGroup MLPlannerCore::get_first_traffic_light_on_route()
   const
 {
+  return first_traffic_light_on_route_;
+}
+
+autoware_perception_msgs::msg::TrafficLightGroup MLPlannerCore::select_first_traffic_light_on_route(
+  const t4scene::T4Scene & scene) const
+{
   using autoware_perception_msgs::msg::TrafficLightGroup;
   if (!lane_segment_context_ || !route_ptr_ || !odometry_) {
     return TrafficLightGroup{};
@@ -449,52 +450,61 @@ autoware_perception_msgs::msg::TrafficLightGroup MLPlannerCore::get_first_traffi
   const double center_y = pose_center.position.y;
   const double center_yaw = utils::yaw_from_quaternion(pose_center.orientation);
 
-  struct StampedSignal
-  {
-    TrafficLightGroup signal;
-    rclcpp::Time stamp{0, 0, RCL_ROS_TIME};
-  };
-
-  std::map<lanelet::Id, StampedSignal> signals_by_id;
-  const auto anchor_time = frame_time();
-  for (const auto & msg : traffic_signals_history_.msgs()) {
-    const rclcpp::Time msg_time(msg.stamp);
-    if ((anchor_time - msg_time).seconds() > params_.traffic_light_group_msg_timeout_seconds) {
-      continue;
-    }
-    for (const auto & signal : msg.traffic_light_groups) {
-      auto & latest = signals_by_id[signal.traffic_light_group_id];
-      if (latest.signal.elements.empty() || msg_time > latest.stamp) {
-        latest = {signal, msg_time};
-      }
-    }
-  }
-
   const Eigen::Matrix4d map_to_ego_transform = utils::inverse(utils::pose_to_matrix4d(pose_center));
 
   const auto segment_indices = lane_segment_context_->select_route_segment_indices(
     utils::preferred_lane_ids(*route_ptr_), map_to_ego_transform, center_x, center_y, center_yaw,
     NUM_SEGMENTS_IN_ROUTE);
 
-  using autoware_perception_msgs::msg::TrafficLightElement;
   for (const auto & entry : lane_segment_context_->get_traffic_light_ids(segment_indices)) {
     const auto light_id = entry.first;
     if (light_id == ::diffusion_planner::adapter::LaneSegment::TRAFFIC_LIGHT_ID_NONE) {
       continue;
     }
-    const auto signal = signals_by_id.find(light_id);
-    if (signal != signals_by_id.end()) {
-      return signal->second.signal;
-    }
-
     TrafficLightGroup result;
     result.traffic_light_group_id = light_id;
-    TrafficLightElement unknown_element;
-    unknown_element.color = TrafficLightElement::UNKNOWN;
-    unknown_element.shape = TrafficLightElement::UNKNOWN;
-    unknown_element.status = TrafficLightElement::UNKNOWN;
-    unknown_element.confidence = 0.0f;
-    result.elements = {unknown_element};
+    const auto row = scene.current_index;
+    const auto & signals = scene.traffic_lights;
+    if (
+      signals && signals->available.at(row) && signals->values.group_ids &&
+      signals->values.element_offsets) {
+      const auto & values = signals->values;
+      const auto first_group = signals->group_offsets.at(row);
+      const auto last_group = signals->group_offsets.at(row + 1);
+      for (auto group = first_group; group < last_group; ++group) {
+        if (values.group_ids->at(group) != light_id) {
+          continue;
+        }
+        const auto anchor = scene.timestamps_ns.at(row);
+        const auto batch_stamp =
+          signals->timestamps_ns ? signals->timestamps_ns->get(row) : std::nullopt;
+        for (auto i = values.element_offsets->at(group); i < values.element_offsets->at(group + 1);
+             ++i) {
+          const auto get = [i](const auto & column) {
+            return column ? column->get(i) : decltype(column->get(i)){};
+          };
+          auto stamp = get(values.element_timestamps_ns);
+          if (!stamp) {
+            stamp = batch_stamp;
+          }
+          if (
+            !stamp || *stamp > anchor ||
+            static_cast<double>(anchor - *stamp) >
+              params_.traffic_light_group_msg_timeout_seconds * 1'000'000'000.0) {
+            continue;
+          }
+          auto & element = result.elements.emplace_back();
+          element.color = static_cast<uint8_t>(get(values.element_colors).value_or(0));
+          element.shape = static_cast<uint8_t>(get(values.element_shapes).value_or(0));
+          element.status = static_cast<uint8_t>(get(values.element_statuses).value_or(0));
+          element.confidence = static_cast<float>(get(values.element_confidences).value_or(0.0));
+        }
+        break;
+      }
+    }
+    if (result.elements.empty()) {
+      result.elements.emplace_back();
+    }
     return result;
   }
 
