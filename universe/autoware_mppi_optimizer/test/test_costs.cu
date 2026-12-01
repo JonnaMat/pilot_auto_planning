@@ -1170,8 +1170,8 @@ TEST_F(GpuCostEvaluation, TextureGeometryCostsMatchWithinResolutionBound)
 {
   params.obstacle_barrier_weight = params.road_border_barrier_weight =
     params.drivable_area_barrier_weight = params.corner_buffer_coeff = 1;
-  params.obstacle_safe_margin_lateral = params.road_border_safe_margin = params.drivable_area_safe_margin =
-    params.corner_safe_margin = 2;
+  params.obstacle_safe_margin_lateral = params.road_border_safe_margin =
+    params.drivable_area_safe_margin = params.corner_safe_margin = 2;
   apply();
   cost->setRoadBorderSegments({Segment{-20, 2, 40, 2}});
   cost->setDrivableAreaSegments({Segment{-20, -2, 40, -2}});

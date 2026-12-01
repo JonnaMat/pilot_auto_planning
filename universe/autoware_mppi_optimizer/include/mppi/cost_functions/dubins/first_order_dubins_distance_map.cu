@@ -773,9 +773,9 @@ __host__ bool FirstOrderDubinsBicycleCostImpl<
   const auto & texture_grid = this->texture_state_.obstacle_distance_map_grid_;
   const bool has_obstacles = this->texture_state_.obstacle_texture_has_obstacles_;
   if (
-    has_obstacles && (this->texture_state_.obstacle_distance_array_ == nullptr ||
-                      texture_grid.width <= 0 || texture_grid.height <= 0 ||
-                      texture_grid.time_steps <= 0)) {
+    has_obstacles &&
+    (this->texture_state_.obstacle_distance_array_ == nullptr || texture_grid.width <= 0 ||
+     texture_grid.height <= 0 || texture_grid.time_steps <= 0)) {
     return false;
   }
   const int step = std::clamp(time_step, 0, std::max(texture_grid.time_steps, 1) - 1);
@@ -819,9 +819,8 @@ __host__ bool FirstOrderDubinsBicycleCostImpl<
 }
 
 template <class CLASS_T, int NUM_TIMESTEPS, class PARAMS_T, class DYN_PARAMS_T>
-__host__ bool FirstOrderDubinsBicycleCostImpl<
-  CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>::collectObstacleCostmap(
-  autoware::mppi_optimizer::FirstOrderDubinsMppiCostmapSnapshot & out)
+__host__ bool FirstOrderDubinsBicycleCostImpl<CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>::
+  collectObstacleCostmap(autoware::mppi_optimizer::FirstOrderDubinsMppiCostmapSnapshot & out)
 {
   if (!obstacle_costmap_pending_) {
     out.valid = false;
@@ -853,17 +852,15 @@ __host__ bool FirstOrderDubinsBicycleCostImpl<
   out.full_scale_violation_m = 1.0F;
   out.barrier_weight = 1.0F;
 
-  const std::size_t cell_count =
-    static_cast<std::size_t>(std::max(grid.width, 0)) *
-    static_cast<std::size_t>(std::max(grid.height, 0));
+  const std::size_t cell_count = static_cast<std::size_t>(std::max(grid.width, 0)) *
+                                 static_cast<std::size_t>(std::max(grid.height, 0));
   out.clearance_m.assign(cell_count, 1.0F);
   if (!out.empty && grid.width > 0 && grid.height > 0) {
     const auto margins = this->params_.obstacleMarginProfile();
     const float collision_lon = margins.collision_lon + circle_radius;
     const float collision_lat = margins.collision_lat + circle_radius;
     const auto & data = runtimeData();
-    const int t = std::clamp(
-      obstacle_costmap_time_step_, 0, std::max(NUM_TIMESTEPS, 1) - 1);
+    const int t = std::clamp(obstacle_costmap_time_step_, 0, std::max(NUM_TIMESTEPS, 1) - 1);
     for (int row = 0; row < grid.height; ++row) {
       for (int col = 0; col < grid.width; ++col) {
         const float wx =
@@ -882,8 +879,9 @@ __host__ bool FirstOrderDubinsBicycleCostImpl<
                          data.obs_half_length_[i], data.obs_half_width_[i], collision_lon,
                          collision_lat, margins.safe_lon, margins.safe_lat));
         }
-        out.clearance_m[static_cast<std::size_t>(row) * static_cast<std::size_t>(grid.width) +
-                        static_cast<std::size_t>(col)] = 1.0F - violation;
+        out.clearance_m
+          [static_cast<std::size_t>(row) * static_cast<std::size_t>(grid.width) +
+           static_cast<std::size_t>(col)] = 1.0F - violation;
       }
     }
   }
@@ -951,10 +949,10 @@ __host__ bool FirstOrderDubinsBicycleCostImpl<
 }
 
 template <class CLASS_T, int NUM_TIMESTEPS, class PARAMS_T, class DYN_PARAMS_T>
-__host__ bool FirstOrderDubinsBicycleCostImpl<
-  CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>::collectStaticCostmaps(
-  autoware::mppi_optimizer::FirstOrderDubinsMppiCostmapSnapshot & road_border,
-  autoware::mppi_optimizer::FirstOrderDubinsMppiCostmapSnapshot & drivable_area)
+__host__ bool FirstOrderDubinsBicycleCostImpl<CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>::
+  collectStaticCostmaps(
+    autoware::mppi_optimizer::FirstOrderDubinsMppiCostmapSnapshot & road_border,
+    autoware::mppi_optimizer::FirstOrderDubinsMppiCostmapSnapshot & drivable_area)
 {
   if (!static_costmap_pending_) {
     road_border.valid = false;
@@ -993,8 +991,7 @@ __host__ bool FirstOrderDubinsBicycleCostImpl<
     out.clearance_m.assign(cell_count, kDistanceMapEmptyDistance);
   };
   fill_metadata(
-    road_border,
-    this->params_.road_border_collision_margin + this->params_.road_border_safe_margin,
+    road_border, this->params_.road_border_collision_margin + this->params_.road_border_safe_margin,
     this->params_.road_border_barrier_weight, static_costmap_road_border_valid_);
   fill_metadata(
     drivable_area, this->params_.drivable_area_safe_margin,

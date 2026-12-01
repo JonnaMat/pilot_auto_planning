@@ -169,7 +169,8 @@ std::vector<DynamicObstacle> make_dynamic_obstacles(
       } else {
         validateObstaclePose(initial);
         if (!std::isfinite(speed)) {
-          throw std::invalid_argument("MPPI input collision gate received an invalid object velocity");
+          throw std::invalid_argument(
+            "MPPI input collision gate received an invalid object velocity");
         }
         obstacle.has_path = false;
         obstacle.initial = to_pose2d(initial, frame);
@@ -194,8 +195,8 @@ Pose2d sample_dynamic_obstacle(const DynamicObstacle & obstacle, const double ti
       obstacle.initial.y + obstacle.speed * sin_yaw * static_cast<float>(time_s),
       obstacle.initial.yaw};
   }
-  const double sample =
-    std::min(time_s / static_cast<double>(obstacle.path_dt), static_cast<double>(obstacle.path.size() - 1));
+  const double sample = std::min(
+    time_s / static_cast<double>(obstacle.path_dt), static_cast<double>(obstacle.path.size() - 1));
   const std::size_t lower = static_cast<std::size_t>(sample);
   const std::size_t upper = std::min(lower + 1U, obstacle.path.size() - 1U);
   const float ratio = static_cast<float>(sample - static_cast<double>(lower));
@@ -394,9 +395,9 @@ InputCollisionResult checkInputTrajectoryCollisions(
     conditions.road_border ? make_road_segments(road_borders, frame) : RoadSegments{};
   const auto objects = conditions.static_object ? make_static_obstacles(static_objects, frame)
                                                 : std::vector<StaticObstacle>{};
-  const auto dynamic_objects =
-    conditions.dynamic_object ? make_dynamic_obstacles(*predicted_objects, frame)
-                              : std::vector<DynamicObstacle>{};
+  const auto dynamic_objects = conditions.dynamic_object
+                                 ? make_dynamic_obstacles(*predicted_objects, frame)
+                                 : std::vector<DynamicObstacle>{};
   std::vector<VegetationPoint> local_vegetation;
   if (conditions.static_object) {
     local_vegetation.reserve(vegetation_points.size());
@@ -408,7 +409,8 @@ InputCollisionResult checkInputTrajectoryCollisions(
       local_vegetation.push_back({frame.x(point.x), frame.y(point.y)});
     }
   }
-  if (segments.x0.empty() && objects.empty() && local_vegetation.empty() && dynamic_objects.empty()) {
+  if (
+    segments.x0.empty() && objects.empty() && local_vegetation.empty() && dynamic_objects.empty()) {
     return result;
   }
   const std::size_t count =
@@ -438,7 +440,8 @@ InputCollisionResult checkInputTrajectoryCollisions(
       const Pose2d pose{
         previous.x + (next.x - previous.x) * ratio, previous.y + (next.y - previous.y) * ratio,
         previous.yaw + yaw_change * ratio};
-      const double time_s = previous_time + (next_time - previous_time) * static_cast<double>(ratio);
+      const double time_s =
+        previous_time + (next_time - previous_time) * static_cast<double>(ratio);
       if (conditions.dynamic_object && time_s > horizon_s) {
         continue;
       }

@@ -59,14 +59,16 @@ TEST(AnisotropicSoftViolation, FullInsideCollisionBox)
 {
   // Obstacle half 1x0.5 at origin, yaw 0. Collision 0.2 / 0.2.
   EXPECT_FLOAT_EQ(
-    anisotropicSoftViolation(0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.5F),
+    anisotropicSoftViolation(
+      0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.5F),
     1.0F);
 }
 
 TEST(AnisotropicSoftViolation, ZeroOutsideSoftOuter)
 {
   EXPECT_FLOAT_EQ(
-    anisotropicSoftViolation(3.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.5F),
+    anisotropicSoftViolation(
+      3.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.5F),
     0.0F);
 }
 
@@ -74,11 +76,13 @@ TEST(AnisotropicSoftViolation, LinearRampAlongEachAxis)
 {
   // Collision face at x = 1.2, soft face at x = 1.7 (safe_lon = 0.5). Midpoint -> 0.5.
   EXPECT_NEAR(
-    anisotropicSoftViolation(1.45F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.3F),
+    anisotropicSoftViolation(
+      1.45F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.3F),
     0.5F, 1.0E-5F);
   // Lateral: collision face at y = 0.7, soft at y = 1.0 (safe_lat = 0.3). Midpoint -> 0.5.
   EXPECT_NEAR(
-    anisotropicSoftViolation(0.0F, 0.85F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.3F),
+    anisotropicSoftViolation(
+      0.0F, 0.85F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.5F, 0.2F, 0.2F, 0.5F, 0.3F),
     0.5F, 1.0E-5F);
 }
 

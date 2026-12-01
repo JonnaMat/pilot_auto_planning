@@ -244,7 +244,8 @@ FirstOrderDubinsMppiCostParams make_cost_params(const trajectory_mppi_optimizer:
   output.lateral_acceleration_coeff = static_cast<float>(params.lateral_acceleration_coeff);
   output.lateral_jerk_coeff = static_cast<float>(params.lateral_jerk_coeff);
   output.longitudinal_jerk_coeff = static_cast<float>(params.longitudinal_jerk_coeff);
-  output.obstacle_collision_margin_lateral = static_cast<float>(params.obstacle_collision_margin_lateral);
+  output.obstacle_collision_margin_lateral =
+    static_cast<float>(params.obstacle_collision_margin_lateral);
   output.obstacle_collision_margin_longitudinal =
     static_cast<float>(params.obstacle_collision_margin_longitudinal);
   output.road_border_collision_margin = static_cast<float>(params.road_border_collision_margin);
@@ -367,7 +368,6 @@ float input_activation_margin(
   }
   return static_cast<float>(margin);
 }
-
 
 /** Obstacle activation margin per obstacle axis: lateral (sides) and longitudinal (front/back). */
 ObstacleMargin input_activation_obstacle_margin(const trajectory_mppi_optimizer::Params & params)
@@ -627,8 +627,7 @@ ProcessingResult TrajectoryMppiOptimizer::process(
 
     if (
       params_.optimize_only_on_input_collision && !params_.trigger_on_road_border_collision &&
-      !params_.trigger_on_static_object_collision &&
-      !params_.trigger_on_dynamic_object_collision) {
+      !params_.trigger_on_static_object_collision && !params_.trigger_on_dynamic_object_collision) {
       constexpr auto level = diagnostic_msgs::msg::DiagnosticStatus::OK;
       return skip_optimization(
         level, "MPPI skipped: no input collision conditions enabled", data.candidate_header);
@@ -782,8 +781,7 @@ ProcessingResult TrajectoryMppiOptimizer::process(
         const PredictedObjects empty_predictions;
         const auto & predictions_in =
           data.predicted_objects ? *data.predicted_objects : empty_predictions;
-        dynamic_predictions =
-          predictionsForTrackedObjects(driving_along_targets, predictions_in);
+        dynamic_predictions = predictionsForTrackedObjects(driving_along_targets, predictions_in);
       }
       const auto collision = check_input_collision_triggers(
         input, avoidance_targets, dynamic_predictions, mppi_road_borders, vegetation_points,
@@ -1108,7 +1106,8 @@ void TrajectoryMppiOptimizer::prepare_scene_parameters()
   const double max_collision_margin = std::max(
     static_cast<double>(cost_params.obstacle_collision_margin_lateral),
     resolve_longitudinal_margin(
-      cost_params.obstacle_collision_margin_lateral, cost_params.obstacle_collision_margin_longitudinal));
+      cost_params.obstacle_collision_margin_lateral,
+      cost_params.obstacle_collision_margin_longitudinal));
   const double max_safe_margin = std::max(
     static_cast<double>(cost_params.obstacle_safe_margin_lateral),
     resolve_longitudinal_margin(

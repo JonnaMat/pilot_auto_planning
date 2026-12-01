@@ -75,6 +75,7 @@ Finite, collision-free rollouts are eligible for weighting. Eligible costs are n
 A weighted control sequence can be invalid even when contributing rollouts are valid, so the final reconstructed post-step states are validated separately. `validation_interpolation_substeps` accepts integers from 1 through 100 (default 1). With 1, only `x[1]` through `x[H]` are checked; larger values add evenly spaced geometric checks between those states, with matching fractional obstacle times. For example, 4 adds three checks per interval. This does not cover the initial ego-to-`x[1]` interval or guarantee continuous swept-volume clearance.
 
 `skip_if_invalid: true` rejects an invalid optimized result and preserves input geometry, with the deterministic velocity-limit fallback when active. A cycle with no eligible rollouts always rejects, regardless of that option. The meaning of disabling final rejection and any future option to retain unsafe rollouts in weighting remain unresolved requirements; neither policy was changed. Returning the upstream input when MPPI fails is accepted behavior, not a guarantee that the fallback is safe.
+
 ## Costmap heatmaps in RViz
 
 Set `enable_obstacle_costmap_debug: true` under `mppi_optimizer` to publish the obstacle cost field

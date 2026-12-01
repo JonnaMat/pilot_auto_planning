@@ -258,10 +258,10 @@ __host__ __device__ __noinline__ float softViolationToClosestObstacleAnalytical(
 #pragma unroll
     for (int circle = 0; circle < kEgoSpineCircleCount; ++circle) {
       max_violation = fmaxf(
-        max_violation, mppi::cost::detail::anisotropicSoftViolation(
-                         circle_x[circle], circle_y[circle], obs_x, obs_y, obs_cos, obs_sin,
-                         obs_half_length, obs_half_width, collision_lon, collision_lat,
-                         margins.safe_lon, margins.safe_lat));
+        max_violation,
+        mppi::cost::detail::anisotropicSoftViolation(
+          circle_x[circle], circle_y[circle], obs_x, obs_y, obs_cos, obs_sin, obs_half_length,
+          obs_half_width, collision_lon, collision_lat, margins.safe_lon, margins.safe_lat));
     }
   }
   return max_violation;
@@ -1218,7 +1218,6 @@ FirstOrderDubinsBicycleCostImpl<CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>:
     circle_x, circle_y, circle_radius, t, runtimeData(), closest_obstacle);
 }
 
-
 template <class CLASS_T, int NUM_TIMESTEPS, class PARAMS_T, class DYN_PARAMS_T>
 __host__ bool FirstOrderDubinsBicycleCostImpl<CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>::
   egoIntersectsObstacleAtFractionalStep(
@@ -1381,8 +1380,8 @@ __host__ __device__ bool FirstOrderDubinsBicycleCostImpl<
 template <class CLASS_T, int NUM_TIMESTEPS, class PARAMS_T, class DYN_PARAMS_T>
 __host__ __device__ float
 FirstOrderDubinsBicycleCostImpl<CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>::
-  softViolationToClosestObstacle(const float x, const float y, const float yaw, const int timestep)
-    const
+  softViolationToClosestObstacle(
+    const float x, const float y, const float yaw, const int timestep) const
 {
   const int t = clampTimestep(timestep, NUM_TIMESTEPS);
 #ifdef __CUDA_ARCH__
@@ -1650,8 +1649,7 @@ FirstOrderDubinsBicycleCostImpl<CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>:
     // axis's safe margin. Weight is crash_contact_penalty so cost = penalty * violation^2.
     const auto margins = this->params_.obstacleMarginProfile();
     const float soft_violation = softViolationToClosestObstacle(x, y, yaw, timestep);
-    obstacle_cost =
-      this->params_.obstacle_barrier_weight * soft_violation * soft_violation;
+    obstacle_cost = this->params_.obstacle_barrier_weight * soft_violation * soft_violation;
     const float obstacle_distance = distanceToClosestObstacle(x, y, yaw, timestep);
     float resolution = 0.0F;
 #ifdef __CUDA_ARCH__
@@ -1659,8 +1657,7 @@ FirstOrderDubinsBicycleCostImpl<CLASS_T, NUM_TIMESTEPS, PARAMS_T, DYN_PARAMS_T>:
       resolution = texture_state_.obstacle_distance_map_grid_.resolution;
     }
 #endif
-    const float collision_reach =
-      fmaxf(margins.collision_lon, margins.collision_lat);
+    const float collision_reach = fmaxf(margins.collision_lon, margins.collision_lat);
     if (
       (safety_violation != nullptr || rollout_status != nullptr) &&
       distanceFieldMayIntersectInflatedRectangle(

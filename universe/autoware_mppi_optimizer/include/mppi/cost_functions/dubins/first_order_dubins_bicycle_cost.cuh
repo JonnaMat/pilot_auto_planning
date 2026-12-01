@@ -114,8 +114,8 @@ struct FirstOrderDubinsBicycleCostParams : public CostParams<2>
   __host__ __device__ mppi::cost::detail::ObstacleMarginProfile obstacleMarginProfile() const
   {
     return mppi::cost::detail::makeObstacleMarginProfile(
-      obstacle_collision_margin_lateral, obstacle_collision_margin_longitudinal, obstacle_safe_margin_lateral,
-      obstacle_safe_margin_longitudinal);
+      obstacle_collision_margin_lateral, obstacle_collision_margin_longitudinal,
+      obstacle_safe_margin_lateral, obstacle_safe_margin_longitudinal);
   }
 };
 
@@ -159,7 +159,8 @@ struct alignas(16) FirstOrderDubinsRuntimeData
   float obs_x_[kMaxObstacles][NUM_TIMESTEPS] = {};
   float obs_y_[kMaxObstacles][NUM_TIMESTEPS] = {};
   float obs_yaw_[kMaxObstacles][NUM_TIMESTEPS] = {};
-  /** True obstacle half extents (no margin growth). Soft and collision margins are applied at use. */
+  /** True obstacle half extents (no margin growth). Soft and collision margins are applied at use.
+   */
   float obs_half_length_[kMaxObstacles] = {};
   float obs_half_width_[kMaxObstacles] = {};
   /** True when the obstacle pose is invariant across the supplied horizon. */

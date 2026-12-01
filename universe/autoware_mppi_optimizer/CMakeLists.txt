@@ -263,7 +263,7 @@ if(CUDA_AVAIL)
     src/first_order_dubins/first_order_dubins_mppi_interface.cu
     src/first_order_dubins/input_collision_gate.cu
   )
-  find_package(autoware_trajectory_modifier REQUIRED) 
+  find_package(autoware_trajectory_modifier REQUIRED)
   target_include_directories(first_order_dubins_mppi PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>

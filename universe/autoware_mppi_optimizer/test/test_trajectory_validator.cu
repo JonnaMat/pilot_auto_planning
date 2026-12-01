@@ -73,7 +73,8 @@ protected:
       params.crash_contact_penalty /
       (params.lateral_boundary_soft_margin * params.lateral_boundary_soft_margin);
     params.obstacle_barrier_weight =
-      params.crash_contact_penalty / (params.obstacle_safe_margin_lateral * params.obstacle_safe_margin_lateral);
+      params.crash_contact_penalty /
+      (params.obstacle_safe_margin_lateral * params.obstacle_safe_margin_lateral);
     params.road_border_barrier_weight =
       params.crash_contact_penalty /
       (params.road_border_safe_margin * params.road_border_safe_margin);
@@ -188,7 +189,8 @@ TEST(ExactCollisionEligibility, ConservativeCircleContactKeepsSeparatedRectangle
   EXPECT_GT(road, 0.0F);
   EXPECT_FLOAT_EQ(
     obstacle, computeSmoothBarrierCost(
-                obstacle_distance, params.obstacle_collision_margin_lateral + params.obstacle_safe_margin_lateral,
+                obstacle_distance,
+                params.obstacle_collision_margin_lateral + params.obstacle_safe_margin_lateral,
                 params.obstacle_barrier_weight));
   EXPECT_FLOAT_EQ(
     road, computeSmoothBarrierCost(
@@ -1345,7 +1347,8 @@ TEST_F(AnisotropicObstacleMargins, NegativeLongitudinalMarginInheritsLateral)
     auto equal = makeCost(explicit_equal, obstacle_x, 0.3F, 0.4F);
     float drivable, inherited_cost, equal_cost;
     float road = 0.0F;
-    inherited->computeGradualCrashCosts(0, 0, 0, 0, drivable, inherited_cost, road, nullptr, nullptr);
+    inherited->computeGradualCrashCosts(
+      0, 0, 0, 0, drivable, inherited_cost, road, nullptr, nullptr);
     equal->computeGradualCrashCosts(0, 0, 0, 0, drivable, equal_cost, road, nullptr, nullptr);
     EXPECT_FLOAT_EQ(inherited_cost, equal_cost);
     EXPECT_EQ(

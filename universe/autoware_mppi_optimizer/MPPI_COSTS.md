@@ -692,7 +692,7 @@ at crossings; it does not impose continuity of route progress.
 
 This resolves the local-search discrepancy in K7 in source, with validation pending. Query work is
 O(n), up to 255 corridor segments. Measure the existing performance cases and the new 256-point
-hairpin case before adding acceleration; see [K7_VALIDATION.md](K7_VALIDATION.md).
+hairpin case before adding acceleration; see `K7_VALIDATION.md` (not in-tree yet).
 
 ### 14.7 Reference velocity is assumed finite
 

@@ -40,7 +40,7 @@ struct InputCollisionConditions
  */
 struct ObstacleMargin
 {
-  // NOLINTNEXTLINE(google-explicit-constructor): a scalar margin is the isotropic special case.
+  // NOLINTNEXTLINE(runtime/explicit): a scalar margin is the isotropic special case.
   ObstacleMargin(const float isotropic = 0.0F) : lateral(isotropic), longitudinal(isotropic) {}
   ObstacleMargin(const float lateral_margin, const float longitudinal_margin)
   : lateral(lateral_margin), longitudinal(longitudinal_margin)

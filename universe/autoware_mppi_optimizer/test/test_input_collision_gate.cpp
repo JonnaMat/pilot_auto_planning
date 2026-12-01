@@ -224,8 +224,8 @@ TEST(InputCollisionGate, DetectsDynamicObjectOnPredictedPath)
   const auto trajectory = make_trajectory({0.0, 1.0, 2.0, 3.0});
   const auto predictions = make_crossing_prediction();
   EXPECT_FALSE(checkInputTrajectoryCollisions(
-                 trajectory, TrackedObjects{}, {}, make_vehicle(), 0.0F, 0.0F, {false, false, false},
-                 {}, 0.0F, &predictions)
+                 trajectory, TrackedObjects{}, {}, make_vehicle(), 0.0F, 0.0F,
+                 {false, false, false}, {}, 0.0F, &predictions)
                  .triggered());
   const auto collision = checkInputTrajectoryCollisions(
     trajectory, TrackedObjects{}, {}, make_vehicle(), 0.0F, 0.0F, {false, false, true}, {}, 0.0F,

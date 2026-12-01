@@ -17,7 +17,6 @@
 #include "autoware/mppi_optimizer/detail/trajectory_utils.hpp"
 #include "autoware/mppi_optimizer/detail/trajectory_validator.hpp"
 #include "autoware/mppi_optimizer/first_order_dubins_mppi_cost_params.hpp"
-#include <mppi/cost_functions/obstacle_margin_profile.cuh>
 #include "autoware/mppi_optimizer/first_order_dubins_mppi_interface.hpp"
 #include "autoware/mppi_optimizer/mppi_debug_trajectory_logger.hpp"
 #include "autoware/mppi_optimizer/tracked_objects_obstacles.hpp"
@@ -26,6 +25,7 @@
 #include <mppi/cost_functions/dubins/first_order_dubins_bicycle_cost.cuh>
 #include <mppi/cost_functions/dubins/first_order_dubins_bicycle_cost_bridge.hpp>
 #include <mppi/cost_functions/moving_car_obstacles.hpp>
+#include <mppi/cost_functions/obstacle_margin_profile.cuh>
 #include <mppi/dynamics/dubins/first_order_dubins_bicycle.cuh>
 #include <mppi/feedback_controllers/zero_feedback.cuh>
 #include <mppi/sampling_distributions/colored_noise/colored_noise.cuh>
@@ -1258,7 +1258,8 @@ struct FirstOrderDubinsMppiInterface::Impl
       vehicle_params.ego_length, vehicle_params.ego_width, vehicle_params.ego_axle_to_box_center,
       cost_params.boundary_threshold, cost_params.obstacle_collision_margin_lateral,
       mppi::cost::detail::resolveLongitudinalMargin(
-        cost_params.obstacle_collision_margin_lateral, cost_params.obstacle_collision_margin_longitudinal),
+        cost_params.obstacle_collision_margin_lateral,
+        cost_params.obstacle_collision_margin_longitudinal),
       cost_params.road_border_collision_margin, cost_params.lateral_boundary_barrier_weight,
       cost_params.lateral_boundary_soft_margin, cost_params.obstacle_barrier_weight,
       cost_params.obstacle_safe_margin_lateral, cost_params.road_border_barrier_weight,
@@ -2672,8 +2673,8 @@ void validateCostMarginsAndNoise(const FirstOrderDubinsMppiCostParams & p)
      {"nominal_curvature_min_chord_length_m", p.nominal_curvature_min_chord_length_m},
      {"nominal_curvature_fit_window_m", p.nominal_curvature_fit_window_m}});
   const auto obstacle_margins = mppi::cost::detail::makeObstacleMarginProfile(
-    p.obstacle_collision_margin_lateral, p.obstacle_collision_margin_longitudinal, p.obstacle_safe_margin_lateral,
-    p.obstacle_safe_margin_longitudinal);
+    p.obstacle_collision_margin_lateral, p.obstacle_collision_margin_longitudinal,
+    p.obstacle_safe_margin_lateral, p.obstacle_safe_margin_longitudinal);
   if (
     p.obstacle_safe_margin_lateral < p.obstacle_collision_margin_lateral ||
     mppi::cost::detail::resolveLongitudinalMargin(
@@ -2689,9 +2690,9 @@ void validateCostMarginsAndNoise(const FirstOrderDubinsMppiCostParams & p)
     return std::isfinite(m * m) && std::isfinite(p.crash_contact_penalty / (m * m));
   };
   if (
-    !finite_barrier(p.lateral_boundary_soft_margin) ||
-    !std::isfinite(p.crash_contact_penalty) || p.crash_contact_penalty < 0.0F ||
-    !finite_barrier(p.vegetation_safe_margin) || !finite_barrier(p.road_border_safe_margin)) {
+    !finite_barrier(p.lateral_boundary_soft_margin) || !std::isfinite(p.crash_contact_penalty) ||
+    p.crash_contact_penalty < 0.0F || !finite_barrier(p.vegetation_safe_margin) ||
+    !finite_barrier(p.road_border_safe_margin)) {
     throw std::invalid_argument(
       "MPPI crash penalty and margins produce a non-finite barrier weight");
   }

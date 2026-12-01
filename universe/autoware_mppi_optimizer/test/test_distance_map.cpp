@@ -1067,7 +1067,8 @@ TEST_F(DistanceMapGpuTest, ObstacleCostmapIsTheTextureSliceTheRolloutsSample)
   ASSERT_GT(costmap.width, 0);
   ASSERT_GT(costmap.height, 0);
   ASSERT_EQ(costmap.clearance_m.size(), static_cast<std::size_t>(costmap.width * costmap.height));
-  const float margin = params.obstacle_collision_margin_lateral + params.obstacle_safe_margin_lateral;
+  const float margin =
+    params.obstacle_collision_margin_lateral + params.obstacle_safe_margin_lateral;
   EXPECT_NEAR(costmap.safety_margin_m, margin, 1.0E-6F);
   EXPECT_NEAR(costmap.barrier_weight, params.obstacle_barrier_weight, 1.0E-6F);
   EXPECT_NEAR(costmap.referenceCost(), params.obstacle_barrier_weight * margin * margin, 1.0E-4F);
