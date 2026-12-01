@@ -32,6 +32,7 @@
 #include <rclcpp/timer.hpp>
 
 #include <autoware_internal_debug_msgs/msg/float64_stamped.hpp>
+#include <autoware_internal_debug_msgs/msg/int64_stamped.hpp>
 #include <autoware_internal_planning_msgs/msg/candidate_trajectories.hpp>
 #include <autoware_map_msgs/msg/lanelet_map_bin.hpp>
 #include <autoware_perception_msgs/msg/predicted_objects.hpp>
@@ -214,6 +215,8 @@ private:
   // Road border avoidance debug topics (published when the avoidance runs)
   rclcpp::Publisher<Trajectory>::SharedPtr pub_avoidance_trajectory_{nullptr};
   rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr pub_avoidance_shifted_count_{nullptr};
+  // debug.verify_road_border_prefilter: publishes the cumulative check counts
+  rclcpp::TimerBase::SharedPtr verify_road_border_prefilter_timer_{nullptr};
   // Stop point fixing debug topic (published when the fixing is enabled)
   rclcpp::Publisher<Trajectory>::SharedPtr pub_pre_stop_fixing_trajectory_{nullptr};
 

@@ -23,7 +23,9 @@
 
 #include <lanelet2_core/LaneletMap.h>
 
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace autoware::ml_planner::postprocess
@@ -65,6 +67,26 @@ struct RoadBorder
   autoware_utils_geometry::LineString2d line;
   std::vector<double> z;
 };
+
+/// Axis-aligned bounding box (map frame). A box with a non-finite coordinate is unbounded.
+struct BorderBox
+{
+  double min_x;
+  double min_y;
+  double max_x;
+  double max_y;
+};
+
+/// Debug check of the bounding-box prefilters in RoadBorderAvoidance::adjust(): when enabled,
+/// adjust() also runs without the prefilters and compares both results bit by bit. Process-wide
+/// and cumulative; off by default.
+struct RoadBorderPrefilterVerifyStats
+{
+  std::atomic<bool> enabled{false};
+  std::atomic<int64_t> checks{0};
+  std::atomic<int64_t> mismatches{0};
+};
+RoadBorderPrefilterVerifyStats & road_border_prefilter_verify_stats();
 
 /**
  * @brief Shifts raw model-output trajectory points laterally away from road borders.
@@ -111,11 +133,18 @@ public:
     const Trajectory & raw_trajectory, const geometry_msgs::msg::Pose & ego_pose) const;
 
 private:
+  // use_prefilter = false runs the plain (unfiltered) checks; both give the same result.
+  [[nodiscard]] RoadBorderAvoidanceResult adjust_impl(
+    const Trajectory & raw_trajectory, const geometry_msgs::msg::Pose & ego_pose,
+    bool use_prefilter) const;
+
   RoadBorderAvoidanceParams params_;
   // Inflated ego footprint in base_link frame.
   autoware_utils_geometry::LinearRing2d base_footprint_;
   // Road border segments (two points each) in map frame.
   std::vector<RoadBorder> road_borders_;
+  // Bounding box of each segment in road_borders_ (same index).
+  std::vector<BorderBox> road_border_boxes_;
 };
 
 }  // namespace autoware::ml_planner::postprocess

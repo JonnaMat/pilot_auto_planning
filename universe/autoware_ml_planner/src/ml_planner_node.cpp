@@ -91,6 +91,27 @@ MLPlanner::MLPlanner(const rclcpp::NodeOptions & options)
     this->create_publisher<Trajectory>("~/debug/stop_point_fixing/unfixed_trajectory", 1);
 
   set_up_params();
+
+  // Debug check (off by default): road border avoidance also runs without its bounding-box
+  // prefilters and compares; cumulative counts on ~/debug/verify_road_border_prefilter/*.
+  if (this->declare_parameter<bool>("debug.verify_road_border_prefilter", false)) {
+    auto & stats = postprocess::road_border_prefilter_verify_stats();
+    stats.enabled = true;
+    auto pub_mismatch = this->create_publisher<autoware_internal_debug_msgs::msg::Int64Stamped>(
+      "~/debug/verify_road_border_prefilter/mismatch_count", 1);
+    auto pub_check = this->create_publisher<autoware_internal_debug_msgs::msg::Int64Stamped>(
+      "~/debug/verify_road_border_prefilter/check_count", 1);
+    verify_road_border_prefilter_timer_ = this->create_wall_timer(
+      std::chrono::milliseconds(200), [this, &stats, pub_mismatch, pub_check]() {
+        autoware_internal_debug_msgs::msg::Int64Stamped msg;
+        msg.stamp = this->now();
+        msg.data = stats.mismatches.load();
+        pub_mismatch->publish(msg);
+        msg.data = stats.checks.load();
+        pub_check->publish(msg);
+      });
+    RCLCPP_WARN(get_logger(), "debug.verify_road_border_prefilter is on (extra CPU per cycle)");
+  }
   vehicle_info_ = autoware::vehicle_info_utils::VehicleInfoUtils(*this).getVehicleInfo();
   RCLCPP_INFO_STREAM(
     get_logger(),
