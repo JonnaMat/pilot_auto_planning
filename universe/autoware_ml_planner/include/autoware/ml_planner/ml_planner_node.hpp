@@ -45,7 +45,9 @@
 #include <std_srvs/srv/set_bool.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -104,8 +106,8 @@ struct MLPlannerPlanningFactorParams
  * - load_model: Load TensorRT model via core.
  * - on_timer: Timer callback for periodic processing and publishing.
  * - on_map: Callback for receiving and processing map data.
- * - publish_debug_markers: Publish visualization markers for debugging.
- * - publish_first_traffic_light_on_route: Publish first traffic light for debug.
+ * - publish_debug_after_outputs: Publish visualization markers and the first traffic light for
+ *   debug, after the planner outputs.
  * - on_parameter: Callback for dynamic parameter updates.
  *
  * @section Internal State
@@ -145,20 +147,44 @@ private:
    */
   void on_map(const HADMapBin::ConstSharedPtr map_msg);
 
+  /// Visualization markers for debugging (each set only when its debug parameter is on).
+  struct DebugMarkers
+  {
+    std::optional<MarkerArray> route;
+    std::optional<MarkerArray> lane;
+    std::optional<MarkerArray> linestring;
+  };
+
+  /// What the cycle's debug topics carry (markers and the first traffic light on the route).
+  struct DebugMessages
+  {
+    DebugMarkers markers;
+    autoware_perception_msgs::msg::TrafficLightGroup traffic_signal;
+  };
+
   /**
-   * @brief Publish visualization markers for debugging.
-   * @param input_data_map Input data used for inference.
+   * @brief Build the visualization markers for debugging.
+   * @param input_data_map Input data used for inference (before normalization).
    * @param ego_to_map_transform Transform from ego to map frame for visualization.
    */
-  void publish_debug_markers(
+  DebugMarkers build_debug_markers(
     const TensorMap & input_data_map, const Eigen::Matrix4d & ego_to_map_transform,
     const rclcpp::Time & timestamp) const;
 
+  /// Number of debug topics publish_debug_after_outputs() publishes for these markers.
+  static int64_t count_debug_publishes(const DebugMarkers & markers);
+
+  /// Copy of the input tensors build_debug_markers() reads (normalization changes them in place).
+  TensorMap copy_debug_marker_inputs(const TensorMap & input_data_map) const;
+
   /**
-   * @brief Publish the first traffic light on the route (from ego forward) for debug.
-   * @param frame_context Context of the current frame (ego pose).
+   * @brief Publish the debug markers and the first traffic light on the route (from ego forward),
+   * after the planner outputs. With debug.verify_debug_after_outputs, compare them with the
+   * messages built at the old place in the cycle.
    */
-  void publish_first_traffic_light_on_route() const;
+  void publish_debug_after_outputs(
+    const TensorMap & marker_inputs, const Eigen::Matrix4d & ego_to_map_transform,
+    const rclcpp::Time & timestamp, const std::optional<DebugMessages> & reference);
 
   /**
    * @brief Publish planning factors (stop/slowdown) derived from the trajectory.
@@ -221,6 +247,15 @@ private:
   // Cleared automatically once the measured ego velocity reaches that value.
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr srv_start_{nullptr};
   bool start_velocity_override_enabled_{false};
+
+  // debug.verify_debug_after_outputs: debug publishes expected at the old place / done, and
+  // cycles whose debug messages differ from the ones built at the old place
+  bool verify_debug_after_outputs_{false};
+  int64_t verify_debug_after_outputs_expected_{0};
+  int64_t verify_debug_after_outputs_published_{0};
+  int64_t verify_debug_after_outputs_content_mismatches_{0};
+  int64_t verify_debug_after_outputs_checks_{0};
+  rclcpp::TimerBase::SharedPtr verify_debug_after_outputs_timer_{nullptr};
 
   // Rewrite tracked objects whose class the model does not support into PEDESTRIAN, at the node
   // boundary. Kept here rather than in MLPlannerParams so that the preprocessing pipeline, which
