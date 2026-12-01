@@ -19,6 +19,7 @@
 #include "autoware/ml_planner/inference/single_step_inference.hpp"
 #include "autoware/ml_planner/postprocessing/postprocessing_utils.hpp"
 #include "autoware/ml_planner/preprocessing/items/initial_noise.hpp"
+#include "autoware/ml_planner/utils/step_timing.hpp"
 #include "autoware/ml_planner/utils/utils.hpp"
 
 #ifdef AUTOWARE_ML_PLANNER_USE_ONNXRUNTIME
@@ -316,6 +317,7 @@ preprocess::TensorMapResult MLPlannerCore::create_input_data(
   auto builder_output = std::move(single_input_result.value());
   selected_agents_ = std::move(builder_output.selected_agents);
   TensorMap single_input_data_map = std::move(builder_output.tensors);
+  auto st_t0 = step_timing::now();  // bench: step timing
   utils::drop_steering_and_wheel_base(single_input_data_map);
 
   // Replicate for batch
@@ -323,8 +325,10 @@ preprocess::TensorMapResult MLPlannerCore::create_input_data(
   for (auto & [key, value] : single_input_data_map) {
     input_data_map[key] = utils::replicate_for_batch(value, params_.batch_size);
   }
+  step_timing::add(step_timing::Step::in_replicate_for_batch, st_t0);
 
   // Initial Gaussian noise for the sampler embedded in the ONNX graph.
+  st_t0 = step_timing::now();
   std::vector<size_t> sampled_shape;
   std::transform(
     INITIAL_NOISE_SHAPE.begin(), INITIAL_NOISE_SHAPE.end(), std::back_inserter(sampled_shape),
@@ -340,6 +344,7 @@ preprocess::TensorMapResult MLPlannerCore::create_input_data(
       sampled_tensor.begin() + static_cast<std::ptrdiff_t>(b * single_sample_size));
   }
   input_data_map["initial_noise"] = std::move(sampled_tensor);
+  step_timing::add(step_timing::Step::in_initial_noise, st_t0);
 
   return input_data_map;
 }
@@ -374,16 +379,22 @@ PlannerOutput MLPlannerCore::create_planner_output(
       "turn_indicator_logits size mismatch: expected " + std::to_string(expected_logits_size) +
       ", got " + std::to_string(turn_indicator_logits.size()));
   }
+  namespace st = step_timing;  // bench: step timing
+  auto st_t0 = st::now();
   const std::vector<float> denormalized_predictions =
     inference_output.is_denormalized ? raw_predictions
                                      : postprocess::denormalize_prediction(raw_predictions);
+  st::add(st::Step::post_denormalize, st_t0);
 
+  st_t0 = st::now();
   const auto agent_poses =
     postprocess::parse_predictions(denormalized_predictions, ego_to_map_transform);
+  st::add(st::Step::post_parse_predictions, st_t0);
 
   PlannerOutput output;
   // Trajectory and CandidateTrajectories
   for (int i = 0; i < params_.batch_size; i++) {
+    st_t0 = st::now();
     auto trajectory = postprocess::create_ego_trajectory(
       agent_poses, timestamp, kinematic_state.pose.pose.position, i);
 
@@ -391,8 +402,10 @@ PlannerOutput MLPlannerCore::create_planner_output(
       // Keep the untouched model output for the debug topics.
       output.raw_trajectory = trajectory;
     }
+    st::add(st::Step::post_ego_trajectory, st_t0);
 
     if (road_border_avoidance_) {
+      const st::Scope st_scope(st::Step::post_road_border_avoidance);
       auto avoidance_result = road_border_avoidance_->adjust(trajectory, kinematic_state.pose.pose);
       if (i == 0) {
         output.avoidance_debug.active = true;
@@ -411,6 +424,7 @@ PlannerOutput MLPlannerCore::create_planner_output(
 
 #ifdef AUTOWARE_ML_PLANNER_USE_ACADOS
     if (trajectory_optimizer_) {
+      const st::Scope st_scope(st::Step::post_optimize);
       std::optional<geometry_msgs::msg::Pose> goal_pose;
       if (route_ptr_) {
         goal_pose = route_ptr_->goal_pose;
@@ -435,12 +449,14 @@ PlannerOutput MLPlannerCore::create_planner_output(
     }
 
     if (params_.stop_point_fixing.enable) {
+      const st::Scope st_scope(st::Step::post_stop_point_fixing);
       if (i == 0) {
         output.pre_stop_fixing_trajectory = trajectory;
       }
       postprocess::fix_stop_points(trajectory, params_.stop_point_fixing);
     }
 
+    const st::Scope st_scope(st::Step::post_turn_indicator_candidates);
     if (i == 0) {
       // Use the first trajectory as the main output trajectory
       output.trajectory = trajectory;
@@ -492,8 +508,10 @@ PlannerOutput MLPlannerCore::create_planner_output(
   // PredictedObjects
   // Use the first prediction as the main predicted objects
   constexpr int64_t batch_idx = 0;
+  st_t0 = st::now();
   output.predicted_objects =
     postprocess::create_predicted_objects(agent_poses, selected_agents_, timestamp, batch_idx);
+  st::add(st::Step::post_predicted_objects, st_t0);
 
   return output;
 }

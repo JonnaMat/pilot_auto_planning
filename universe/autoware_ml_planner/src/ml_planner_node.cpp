@@ -20,6 +20,7 @@
 #include "autoware/ml_planner/utils/marker_utils.hpp"
 #include "autoware/ml_planner/utils/model_metadata.hpp"
 #include "autoware/ml_planner/utils/object_remap.hpp"
+#include "autoware/ml_planner/utils/step_timing.hpp"
 #include "autoware/ml_planner/utils/utils.hpp"
 
 #include <autoware_utils_uuid/uuid_helper.hpp>
@@ -74,6 +75,10 @@ MLPlanner::MLPlanner(const rclcpp::NodeOptions & options)
     this->create_publisher<autoware_internal_debug_msgs::msg::Float64Stamped>(
       "~/debug/processing_time_ms", 1);
   time_keeper_ = std::make_shared<autoware_utils::TimeKeeper>(debug_processing_time_detail_pub_);
+  for (std::size_t i = 0; i < step_timing::num_steps; ++i) {
+    pub_step_time_[i] = this->create_publisher<autoware_internal_debug_msgs::msg::Float64Stamped>(
+      std::string("~/debug/step/") + step_timing::step_names[i] + "_ms", 1);
+  }
   pub_inference_time_ =
     this->create_publisher<std_msgs::msg::Float64>("~/debug/inference_time_ms", 1);
   pub_raw_trajectory_ =
@@ -661,6 +666,10 @@ void MLPlanner::on_timer()
   autoware_utils_debug::ScopedTimeTrack st(__func__, *time_keeper_);
   stop_watch_ptr_ = std::make_unique<autoware_utils_system::StopWatch<std::chrono::milliseconds>>();
   stop_watch_ptr_->tic("processing_time");
+  namespace bst = step_timing;  // bench: step timing
+  bst::table().reset();
+  const auto st_tick_t0 = bst::now();
+  auto st_t0 = st_tick_t0;
 
   diagnostics_inference_->clear();
 
@@ -684,6 +693,7 @@ void MLPlanner::on_timer()
   }
 
   // Take data from subscribers
+  st_t0 = bst::now();
   auto objects = sub_tracked_objects_.take_data();
   if (remap_unsupported_objects_to_pedestrian_) {
     // Rewrite here, before the messages reach the core buffers, so that the preprocessing
@@ -695,6 +705,7 @@ void MLPlanner::on_timer()
   auto temp_route_ptr = route_subscriber_.take_data();
   auto turn_indicators_ptr = sub_turn_indicators_.take_data();
   auto steering_reports = sub_steering_.take_data();
+  bst::add(bst::Step::take_data, st_t0);
 
   if (traffic_signals.empty()) {
     RCLCPP_WARN_THROTTLE(
@@ -702,9 +713,11 @@ void MLPlanner::on_timer()
       "no traffic signal received. traffic light info will not be updated");
   }
 
+  st_t0 = bst::now();
   auto buffer_result = core_->update_buffer(
     ego_kinematic_state, objects, traffic_signals, turn_indicators_ptr, steering_reports,
     temp_route_ptr);
+  bst::add(bst::Step::update_buffer, st_t0);
   if (!buffer_result) {
     RCLCPP_WARN_THROTTLE(
       get_logger(), *this->get_clock(), constants::LOG_THROTTLE_INTERVAL_MS,
@@ -714,7 +727,9 @@ void MLPlanner::on_timer()
     return;
   }
 
+  st_t0 = bst::now();
   auto input_data_result = core_->create_input_data(buffer_result.value());
+  bst::add(bst::Step::create_input_data, st_t0);
   if (!input_data_result) {
     RCLCPP_WARN_THROTTLE(
       get_logger(), *this->get_clock(), constants::LOG_THROTTLE_INTERVAL_MS,
@@ -728,6 +743,7 @@ void MLPlanner::on_timer()
   const rclcpp::Time frame_time = core_->frame_time();
 
   if (start_velocity_override_enabled_) {
+    const bst::Scope st_scope(bst::Step::start_override);
     auto & ego_agent_past = input_data_map.at("ego_agent_past");
     // The last history timestep holds the current measured ego velocity. Once the vehicle has
     // actually reached the overridden velocity the override is no longer needed, so stop it
@@ -750,12 +766,17 @@ void MLPlanner::on_timer()
     }
   }
 
+  st_t0 = bst::now();
   const Eigen::Matrix4d ego_to_map_transform = utils::pose_to_matrix4d(core_->ego_pose());
   publish_debug_markers(input_data_map, ego_to_map_transform, frame_time);
+  bst::add(bst::Step::debug_markers, st_t0);
 
+  st_t0 = bst::now();
   publish_first_traffic_light_on_route();
+  bst::add(bst::Step::traffic_light_route, st_t0);
 
   // Calculate and record metrics for diagnostics using core
+  st_t0 = bst::now();
   diagnostics_inference_->add_key_value(
     "valid_lane_count", core_->count_valid_elements(input_data_map, "lanes"));
   diagnostics_inference_->add_key_value(
@@ -769,10 +790,14 @@ void MLPlanner::on_timer()
     "valid_road_border_count", core_->count_valid_elements(input_data_map, "road_borders"));
   diagnostics_inference_->add_key_value(
     "valid_neighbor_count", core_->count_valid_elements(input_data_map, "neighbor_agents_past"));
+  bst::add(bst::Step::count_valid, st_t0);
 
   // normalization of data
+  st_t0 = bst::now();
   preprocess::normalize_input_data(input_data_map);
-  if (!utils::check_input_map(input_data_map)) {
+  const bool st_input_ok = utils::check_input_map(input_data_map);
+  bst::add(bst::Step::normalize, st_t0);
+  if (!st_input_ok) {
     RCLCPP_WARN_THROTTLE(
       get_logger(), *this->get_clock(), constants::LOG_THROTTLE_INTERVAL_MS,
       "Input data contains invalid values");
@@ -783,7 +808,9 @@ void MLPlanner::on_timer()
   }
 
   // Run inference using core
+  st_t0 = bst::now();
   auto inference_result = core_->run_inference(input_data_map);
+  bst::add(bst::Step::inference, st_t0);
 
   if (!inference_result) {
     RCLCPP_WARN_STREAM_THROTTLE(
@@ -795,14 +822,17 @@ void MLPlanner::on_timer()
     return;
   }
 
+  st_t0 = bst::now();
   std_msgs::msg::Float64 inference_time_msg;
   inference_time_msg.data = inference_result->inference_time_ms;
   pub_inference_time_->publish(inference_time_msg);
+  bst::add(bst::Step::publish_debug, st_t0);
 
   const double current_steering_angle_rad = core_->current_steering_angle();
 
   PlannerOutput planner_output;
   try {
+    const bst::Scope st_scope(bst::Step::create_planner_output);
     planner_output = core_->create_planner_output(
       *inference_result, frame_time, generator_uuid_, current_steering_angle_rad);
   } catch (const std::exception & e) {
@@ -816,6 +846,7 @@ void MLPlanner::on_timer()
   // skipped rather than falling back to the raw model output, which the optimization never
   // validated and which carries no velocity profile consistent with the ego state. The next
   // cycle is expected to recover, so this is a skip and not an escalation.
+  st_t0 = bst::now();
   if (planner_output.trajectory) {
     pub_trajectory_->publish(*planner_output.trajectory);
   }
@@ -826,7 +857,9 @@ void MLPlanner::on_timer()
   // they are published either way.
   pub_objects_->publish(planner_output.predicted_objects);
   pub_turn_indicators_->publish(planner_output.turn_indicators_command);
+  bst::add(bst::Step::publish_outputs, st_t0);
 
+  st_t0 = bst::now();
   const auto & avoidance_debug = planner_output.avoidance_debug;
   if (avoidance_debug.active) {
     if (planner_output.avoidance_adjusted_trajectory) {
@@ -881,17 +914,34 @@ void MLPlanner::on_timer()
         DiagnosticStatus::WARN, "Trajectory optimization failed, cycle skipped");
     }
   }
+  bst::add(bst::Step::publish_debug, st_t0);
 
+  st_t0 = bst::now();
   if (planner_output.trajectory) {
     publish_planning_factor(*planner_output.trajectory);
   }
+  bst::add(bst::Step::planning_factor, st_t0);
 
   // Publish diagnostics
+  st_t0 = bst::now();
   diagnostics_inference_->publish(frame_time);
+  bst::add(bst::Step::diagnostics, st_t0);
+  bst::add(bst::Step::tick, st_tick_t0);
   autoware_internal_debug_msgs::msg::Float64Stamped processing_time_msg;
   processing_time_msg.stamp = get_clock()->now();
   processing_time_msg.data = stop_watch_ptr_->toc("processing_time", true);
   debug_processing_time_pub_->publish(processing_time_msg);
+
+  // bench: the steps of this tick, after processing_time_ms so their publishing is not in it
+  const auto & bst_table = bst::table();
+  for (std::size_t i = 0; i < bst::num_steps; ++i) {
+    if (bst_table.hit[i]) {
+      autoware_internal_debug_msgs::msg::Float64Stamped step_msg;
+      step_msg.stamp = processing_time_msg.stamp;
+      step_msg.data = bst_table.ms[i];
+      pub_step_time_[i]->publish(step_msg);
+    }
+  }
 }
 
 void MLPlanner::publish_planning_factor(const Trajectory & trajectory)

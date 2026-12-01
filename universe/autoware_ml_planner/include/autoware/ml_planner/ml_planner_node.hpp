@@ -17,6 +17,7 @@
 
 #include "autoware/ml_planner/ml_planner_core.hpp"
 #include "autoware/ml_planner/utils/planning_factor_utils.hpp"
+#include "autoware/ml_planner/utils/step_timing.hpp"
 
 #include <autoware/lanelet2_utils/conversion.hpp>
 #include <autoware/planning_factor_interface/planning_factor_interface.hpp>
@@ -44,6 +45,7 @@
 #include <std_srvs/srv/set_bool.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -196,6 +198,11 @@ private:
     debug_processing_time_detail_pub_;
   rclcpp::Publisher<autoware_internal_debug_msgs::msg::Float64Stamped>::SharedPtr
     debug_processing_time_pub_;
+  // bench: one ~/debug/step/<name>_ms per step of the tick (step_timing.hpp)
+  std::array<
+    rclcpp::Publisher<autoware_internal_debug_msgs::msg::Float64Stamped>::SharedPtr,
+    step_timing::num_steps>
+    pub_step_time_{};
   rclcpp::Publisher<Trajectory>::SharedPtr pub_trajectory_{nullptr};
   rclcpp::Publisher<CandidateTrajectories>::SharedPtr pub_trajectories_{nullptr};
   rclcpp::Publisher<PredictedObjects>::SharedPtr pub_objects_{nullptr};

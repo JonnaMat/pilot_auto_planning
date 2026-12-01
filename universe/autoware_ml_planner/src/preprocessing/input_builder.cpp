@@ -21,6 +21,7 @@
 #include "autoware/ml_planner/preprocessing/items/ego_shape.hpp"
 #include "autoware/ml_planner/preprocessing/items/goal_pose.hpp"
 #include "autoware/ml_planner/preprocessing/items/turn_indicators.hpp"
+#include "autoware/ml_planner/utils/step_timing.hpp"
 #include "autoware/ml_planner/utils/utils.hpp"
 
 #include <Eigen/Dense>
@@ -61,16 +62,23 @@ InputBuilderResult create_input_data_map(
   const auto center_z = static_cast<float>(pose_center.position.z);
   const double center_yaw = utils::yaw_from_quaternion(pose_center.orientation);
 
+  namespace st = step_timing;  // bench: step timing
+  auto st_t0 = st::now();
+
   // Ego history
   input_data_map["ego_agent_past"] = create_ego_history(
     frame_inputs.ego_history, frame_inputs.steering_history, EGO_HISTORY_SHAPE[1],
     map_to_ego_transform, frame_inputs.frame_time);
+  st::add(st::Step::in_ego_history, st_t0);
 
   // Neighbor agents on ego reference frame. Return this exact selection so
   // callers can preserve the tensor row-to-object correspondence.
+  st_t0 = st::now();
   auto selected_agents = select_current_agents(
     frame_inputs.objects_history, frame_inputs.frame_time, map_to_ego_transform, MAX_NUM_NEIGHBORS);
+  st::add(st::Step::in_select_agents, st_t0);
   {
+    const st::Scope st_scope(st::Step::in_neighbor_sequence);
     input_data_map["neighbor_agents_past"] = create_neighbor_agent_sequence(
       frame_inputs.objects_history, selected_agents, frame_inputs.frame_time, map_to_ego_transform,
       MAX_NUM_NEIGHBORS, INPUT_T + 1, constants::PREDICTION_TIME_STEP_S,
@@ -82,6 +90,7 @@ InputBuilderResult create_input_data_map(
   // Map data on ego reference frame, with the traffic light state history of
   // each selected lane segment
   {
+    st_t0 = st::now();
     const std::vector<int64_t> segment_indices = map_context.select_lane_segment_indices(
       map_to_ego_transform, center_x, center_y, NUM_SEGMENTS_IN_LANE);
     auto [lanes, lane_types, lanes_speed_limit] = map_context.create_tensor_data_from_indices(
@@ -89,7 +98,9 @@ InputBuilderResult create_input_data_map(
     input_data_map["lanes"] = std::move(lanes);
     input_data_map["lane_types"] = std::move(lane_types);
     input_data_map["lanes_speed_limit"] = std::move(lanes_speed_limit);
+    st::add(st::Step::in_lanes, st_t0);
 
+    const st::Scope st_scope(st::Step::in_lane_traffic_light);
     input_data_map["lane_traffic_light_past"] = create_traffic_light_past(
       frame_inputs.traffic_signals_history, map_context.get_traffic_light_ids(segment_indices),
       NUM_SEGMENTS_IN_LANE, frame_inputs.frame_time, INPUT_T_WITH_CURRENT,
@@ -100,6 +111,7 @@ InputBuilderResult create_input_data_map(
 
   // Route data on ego reference frame
   {
+    st_t0 = st::now();
     const std::vector<int64_t> segment_indices = map_context.select_route_segment_indices(
       frame_inputs.route, center_x, center_y, center_z, center_yaw, NUM_SEGMENTS_IN_ROUTE);
     auto [route_lanes, route_lane_types, route_lanes_speed_limit] =
@@ -108,7 +120,9 @@ InputBuilderResult create_input_data_map(
     input_data_map["route_lanes"] = std::move(route_lanes);
     input_data_map["route_lane_types"] = std::move(route_lane_types);
     input_data_map["route_lanes_speed_limit"] = std::move(route_lanes_speed_limit);
+    st::add(st::Step::in_route, st_t0);
 
+    const st::Scope st_scope(st::Step::in_route_traffic_light);
     input_data_map["route_traffic_light_past"] = create_traffic_light_past(
       frame_inputs.traffic_signals_history, map_context.get_traffic_light_ids(segment_indices),
       NUM_SEGMENTS_IN_ROUTE, frame_inputs.frame_time, INPUT_T_WITH_CURRENT,
@@ -118,13 +132,20 @@ InputBuilderResult create_input_data_map(
   }
 
   // Intersection areas, stop lines, and road borders
+  st_t0 = st::now();
   input_data_map["intersection_area"] =
     map_context.create_intersection_area_tensor(map_to_ego_transform, center_x, center_y);
+  st::add(st::Step::in_intersection_area, st_t0);
+  st_t0 = st::now();
   input_data_map["stop_lines"] =
     map_context.create_stop_line_tensor(map_to_ego_transform, center_x, center_y);
+  st::add(st::Step::in_stop_lines, st_t0);
+  st_t0 = st::now();
   input_data_map["road_borders"] =
     map_context.create_road_border_tensor(map_to_ego_transform, center_x, center_y);
+  st::add(st::Step::in_road_borders, st_t0);
 
+  st_t0 = st::now();
   input_data_map["goal_pose"] =
     create_goal_pose(frame_inputs.route.goal_pose, map_to_ego_transform);
 
@@ -136,6 +157,7 @@ InputBuilderResult create_input_data_map(
   input_data_map["turn_indicators"] = create_turn_indicators(
     frame_inputs.turn_indicators_history, frame_inputs.frame_time, INPUT_T_WITH_CURRENT,
     constants::PREDICTION_TIME_STEP_S);
+  st::add(st::Step::in_goal_shape_turn, st_t0);
 
   return InputBuilderOutput{std::move(input_data_map), std::move(selected_agents)};
 }

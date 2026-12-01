@@ -14,6 +14,8 @@
 
 #include "autoware/ml_planner/optimization/trajectory_optimizer.hpp"
 
+#include "autoware/ml_planner/utils/step_timing.hpp"
+
 #include <autoware_utils/geometry/geometry.hpp>
 #include <autoware_utils/math/normalization.hpp>
 
@@ -208,8 +210,11 @@ OptimizationResult TrajectoryOptimizer::optimize(
     result.temporal_applied = true;
   }
 
+  // bench: wall time of the whole acados call (setup + solve + read-out), next to time_tot
+  const auto st_t0 = step_timing::now();
   SolverSolution solution = solver_->solve(
     initial_state, references, goal_terminal_reference, temporal_references_ptr, warm_start_ptr);
+  step_timing::add(step_timing::Step::opt_acados_solve, st_t0);
   result.solver_status = solution.status;
   result.solve_time_ms = solution.solve_time_s * 1e3;
 
