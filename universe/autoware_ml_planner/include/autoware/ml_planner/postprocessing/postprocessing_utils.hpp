@@ -15,6 +15,7 @@
 #ifndef AUTOWARE__ML_PLANNER__POSTPROCESSING__POSTPROCESSING_UTILS_HPP_
 #define AUTOWARE__ML_PLANNER__POSTPROCESSING__POSTPROCESSING_UTILS_HPP_
 
+#include "autoware/ml_planner/dimensions.hpp"
 #include "autoware/ml_planner/preprocessing/items/agent.hpp"
 
 #include <Eigen/Dense>
@@ -28,8 +29,10 @@
 #include <autoware_vehicle_msgs/msg/turn_indicators_command.hpp>
 #include <geometry_msgs/msg/point.hpp>
 
+#include <atomic>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -51,12 +54,37 @@ using unique_identifier_msgs::msg::UUID;
  *
  * @param prediction The raw tensor prediction output (x, y, cos(yaw), sin(yaw) for each timestep).
  * @param transform_ego_to_map The transformation matrix from ego to map coordinates.
+ * @param num_used_agents Only agents [0, num_used_agents) of each batch are parsed (ego is 0,
+ * the selected neighbors follow); the others are left as empty timestep vectors.
  * @return A 3D vector structure: [batch][agent][timestep] -> Eigen::Matrix4d (4x4 pose matrix).
  */
 std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parse_predictions(
-  const std::vector<float> & prediction, const Eigen::Matrix4d & transform_ego_to_map);
+  const std::vector<float> & prediction, const Eigen::Matrix4d & transform_ego_to_map,
+  int64_t num_used_agents = MAX_NUM_AGENTS);
 
-std::vector<float> denormalize_prediction(const std::vector<float> & prediction);
+/// Denormalizes agents [0, num_used_agents) of each batch; the other values are copied unchanged.
+std::vector<float> denormalize_prediction(
+  const std::vector<float> & prediction, int64_t num_used_agents = MAX_NUM_AGENTS);
+
+/// Debug check of the used-agents-only parsing (debug.verify_parse_used_agents, off by default):
+/// the caller also parses all agents as before and compares. Process-wide and cumulative.
+struct ParseUsedAgentsVerifyStats
+{
+  std::atomic<bool> enabled{false};
+  std::atomic<int64_t> checks{0};
+  std::atomic<int64_t> mismatches{0};
+};
+ParseUsedAgentsVerifyStats & parse_used_agents_verify_stats();
+
+/// Recomputes denormalization and parsing for all agents and compares, bit by bit, every value
+/// of the used agents and the ego trajectories / predicted objects built from them.
+void verify_parse_used_agents(
+  const std::vector<float> & raw_prediction, bool is_denormalized,
+  const Eigen::Matrix4d & transform_ego_to_map, int64_t num_used_agents,
+  const std::vector<float> & denormalized_prediction,
+  const std::vector<std::vector<std::vector<Eigen::Matrix4d>>> & agent_poses,
+  const std::vector<SelectedAgent> & selected_agents, const rclcpp::Time & stamp,
+  const geometry_msgs::msg::Point & base_position);
 
 /**
  * @brief Creates PredictedObjects message from parsed agent poses.

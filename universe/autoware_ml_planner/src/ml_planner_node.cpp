@@ -109,6 +109,27 @@ MLPlanner::MLPlanner(const rclcpp::NodeOptions & options)
       this, "ml_planner");
 
   diagnostics_inference_ = std::make_unique<DiagnosticsInterface>(this, "inference_status");
+
+  // Debug check (off by default): the predictions are also parsed for all agents as before and
+  // compared; cumulative counts on ~/debug/verify_parse_used_agents/*.
+  if (this->declare_parameter<bool>("debug.verify_parse_used_agents", false)) {
+    auto & stats = postprocess::parse_used_agents_verify_stats();
+    stats.enabled = true;
+    auto pub_mismatch = this->create_publisher<autoware_internal_debug_msgs::msg::Int64Stamped>(
+      "~/debug/verify_parse_used_agents/mismatch_count", 1);
+    auto pub_check = this->create_publisher<autoware_internal_debug_msgs::msg::Int64Stamped>(
+      "~/debug/verify_parse_used_agents/check_count", 1);
+    verify_parse_used_agents_timer_ = this->create_wall_timer(
+      std::chrono::milliseconds(200), [this, &stats, pub_mismatch, pub_check]() {
+        autoware_internal_debug_msgs::msg::Int64Stamped msg;
+        msg.stamp = this->now();
+        msg.data = stats.mismatches.load();
+        pub_mismatch->publish(msg);
+        msg.data = stats.checks.load();
+        pub_check->publish(msg);
+      });
+    RCLCPP_WARN(get_logger(), "debug.verify_parse_used_agents is on (extra CPU per cycle)");
+  }
   try {
     load_model();
     if (params_.build_only) {

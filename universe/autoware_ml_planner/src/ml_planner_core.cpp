@@ -357,12 +357,21 @@ PlannerOutput MLPlannerCore::create_planner_output(
       "turn_indicator_logits size mismatch: expected " + std::to_string(expected_logits_size) +
       ", got " + std::to_string(turn_indicator_logits.size()));
   }
+  // Only ego (agent 0) and the selected neighbors (agents 1..n) are read below.
+  const int64_t num_used_agents = static_cast<int64_t>(selected_agents_.size()) + 1;
   const std::vector<float> denormalized_predictions =
-    inference_output.is_denormalized ? raw_predictions
-                                     : postprocess::denormalize_prediction(raw_predictions);
+    inference_output.is_denormalized
+      ? raw_predictions
+      : postprocess::denormalize_prediction(raw_predictions, num_used_agents);
 
-  const auto agent_poses =
-    postprocess::parse_predictions(denormalized_predictions, ego_to_map_transform);
+  const auto agent_poses = postprocess::parse_predictions(
+    denormalized_predictions, ego_to_map_transform, num_used_agents);
+  if (postprocess::parse_used_agents_verify_stats().enabled.load(std::memory_order_relaxed)) {
+    postprocess::verify_parse_used_agents(
+      raw_predictions, inference_output.is_denormalized, ego_to_map_transform, num_used_agents,
+      denormalized_predictions, agent_poses, selected_agents_, timestamp,
+      kinematic_state.pose.pose.position);
+  }
 
   PlannerOutput output;
   // Trajectory and CandidateTrajectories

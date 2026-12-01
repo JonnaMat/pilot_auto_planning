@@ -30,6 +30,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -64,28 +65,35 @@ Trajectory get_trajectory_from_poses(
   const double base_z, const rclcpp::Time & stamp);
 };  // namespace
 
-std::vector<float> denormalize_prediction(const std::vector<float> & prediction)
+std::vector<float> denormalize_prediction(
+  const std::vector<float> & prediction, const int64_t num_used_agents)
 {
   const size_t trajectory_size = static_cast<size_t>(MAX_NUM_AGENTS) * OUTPUT_T * POSE_DIM;
   if (prediction.empty() || prediction.size() % trajectory_size != 0) {
     throw std::runtime_error("Unsupported prediction shape for trajectory denormalization.");
   }
 
+  const auto used_agents =
+    static_cast<size_t>(std::clamp<int64_t>(num_used_agents, 0, MAX_NUM_AGENTS));
+  const size_t used_size = used_agents * OUTPUT_T * POSE_DIM;
   std::vector<float> denormalized = prediction;
-  for (size_t index = 0; index < denormalized.size(); index += POSE_DIM) {
-    denormalized[index] *= POSITION_SCALE;
-    denormalized[index + 1] *= POSITION_SCALE;
-    const float norm = std::hypot(denormalized[index + 2], denormalized[index + 3]);
-    const float safe_norm = std::max(norm, 1.0e-6F);
-    denormalized[index + 2] /= safe_norm;
-    denormalized[index + 3] /= safe_norm;
+  for (size_t batch_begin = 0; batch_begin < denormalized.size(); batch_begin += trajectory_size) {
+    for (size_t index = batch_begin; index < batch_begin + used_size; index += POSE_DIM) {
+      denormalized[index] *= POSITION_SCALE;
+      denormalized[index + 1] *= POSITION_SCALE;
+      const float norm = std::hypot(denormalized[index + 2], denormalized[index + 3]);
+      const float safe_norm = std::max(norm, 1.0e-6F);
+      denormalized[index + 2] /= safe_norm;
+      denormalized[index + 3] /= safe_norm;
+    }
   }
 
   return denormalized;
 }
 
 std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parse_predictions(
-  const std::vector<float> & prediction, const Eigen::Matrix4d & transform_ego_to_map)
+  const std::vector<float> & prediction, const Eigen::Matrix4d & transform_ego_to_map,
+  const int64_t num_used_agents)
 {
   const int64_t batch_size = prediction.size() / (MAX_NUM_AGENTS * OUTPUT_T * POSE_DIM);
 
@@ -97,14 +105,14 @@ std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parse_predictions(
       ") is smaller than required (" + std::to_string(required_size) + ")");
   }
 
-  // Structure: batch -> agent -> timestep -> pose
+  // Structure: batch -> agent -> timestep -> pose (unused agents: no timesteps)
+  const int64_t used_agents = std::clamp<int64_t>(num_used_agents, 0, MAX_NUM_AGENTS);
   std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parsed_predictions(
-    batch_size,
-    std::vector<std::vector<Eigen::Matrix4d>>(
-      MAX_NUM_AGENTS, std::vector<Eigen::Matrix4d>(OUTPUT_T, Eigen::Matrix4d::Identity())));
+    batch_size, std::vector<std::vector<Eigen::Matrix4d>>(MAX_NUM_AGENTS));
 
   for (int64_t batch_idx = 0; batch_idx < batch_size; ++batch_idx) {
-    for (int64_t agent_idx = 0; agent_idx < MAX_NUM_AGENTS; ++agent_idx) {
+    for (int64_t agent_idx = 0; agent_idx < used_agents; ++agent_idx) {
+      parsed_predictions[batch_idx][agent_idx].assign(OUTPUT_T, Eigen::Matrix4d::Identity());
       for (int64_t time_idx = 0; time_idx < OUTPUT_T; ++time_idx) {
         const int64_t pred_base_idx =
           (batch_idx * MAX_NUM_AGENTS * OUTPUT_T + agent_idx * OUTPUT_T + time_idx) * POSE_DIM;
@@ -129,6 +137,83 @@ std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parse_predictions(
   }
 
   return parsed_predictions;
+}
+
+ParseUsedAgentsVerifyStats & parse_used_agents_verify_stats()
+{
+  static ParseUsedAgentsVerifyStats stats;
+  return stats;
+}
+
+void verify_parse_used_agents(
+  const std::vector<float> & raw_prediction, const bool is_denormalized,
+  const Eigen::Matrix4d & transform_ego_to_map, const int64_t num_used_agents,
+  const std::vector<float> & denormalized_prediction,
+  const std::vector<std::vector<std::vector<Eigen::Matrix4d>>> & agent_poses,
+  const std::vector<SelectedAgent> & selected_agents, const rclcpp::Time & stamp,
+  const geometry_msgs::msg::Point & base_position)
+{
+  auto & verify = parse_used_agents_verify_stats();
+  // As before: every agent.
+  const std::vector<float> reference_denormalized =
+    is_denormalized ? raw_prediction : denormalize_prediction(raw_prediction);
+  const auto reference_poses = parse_predictions(reference_denormalized, transform_ego_to_map);
+
+  std::string mismatch;
+  const size_t trajectory_size = static_cast<size_t>(MAX_NUM_AGENTS) * OUTPUT_T * POSE_DIM;
+  const int64_t used_agents = std::clamp<int64_t>(num_used_agents, 0, MAX_NUM_AGENTS);
+  const size_t used_size = static_cast<size_t>(used_agents) * OUTPUT_T * POSE_DIM;
+  if (reference_denormalized.size() != denormalized_prediction.size()) {
+    mismatch = "denormalized size";
+  }
+  for (size_t begin = 0; mismatch.empty() && begin < reference_denormalized.size();
+       begin += trajectory_size) {
+    if (
+      std::memcmp(
+        reference_denormalized.data() + begin, denormalized_prediction.data() + begin,
+        used_size * sizeof(float)) != 0) {
+      mismatch = "denormalized values of batch " + std::to_string(begin / trajectory_size);
+    }
+  }
+  if (mismatch.empty() && reference_poses.size() != agent_poses.size()) {
+    mismatch = "batch count";
+  }
+  for (size_t b = 0; mismatch.empty() && b < reference_poses.size(); ++b) {
+    for (int64_t a = 0; mismatch.empty() && a < used_agents; ++a) {
+      const auto & ref = reference_poses[b][static_cast<size_t>(a)];
+      const auto & got = agent_poses[b][static_cast<size_t>(a)];
+      bool equal = ref.size() == got.size();
+      for (size_t t = 0; equal && t < ref.size(); ++t) {
+        equal = std::memcmp(ref[t].data(), got[t].data(), sizeof(double) * 16) == 0;
+      }
+      if (!equal) {
+        mismatch = "pose of batch " + std::to_string(b) + " agent " + std::to_string(a);
+      }
+    }
+  }
+  for (size_t b = 0; mismatch.empty() && b < reference_poses.size(); ++b) {
+    const auto index = static_cast<int64_t>(b);
+    if (
+      create_ego_trajectory(reference_poses, stamp, base_position, index) !=
+      create_ego_trajectory(agent_poses, stamp, base_position, index)) {
+      mismatch = "ego trajectory of batch " + std::to_string(b);
+    }
+  }
+  if (
+    mismatch.empty() && !reference_poses.empty() &&
+    create_predicted_objects(reference_poses, selected_agents, stamp, 0) !=
+      create_predicted_objects(agent_poses, selected_agents, stamp, 0)) {
+    mismatch = "predicted objects";
+  }
+
+  verify.checks.fetch_add(1, std::memory_order_relaxed);
+  if (!mismatch.empty() && verify.mismatches.fetch_add(1, std::memory_order_relaxed) == 0) {
+    RCLCPP_ERROR(
+      rclcpp::get_logger("ml_planner.verify_parse_used_agents"),
+      "parsing only the used agents (%ld of %ld, %zu selected) changed the %s",
+      static_cast<long>(used_agents), static_cast<long>(MAX_NUM_AGENTS),  // NOLINT
+      selected_agents.size(), mismatch.c_str());
+  }
 }
 
 PredictedObjects create_predicted_objects(
