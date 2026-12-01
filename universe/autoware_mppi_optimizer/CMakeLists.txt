@@ -186,22 +186,6 @@ if(CUDA_AVAIL)
       INSTALL_RPATH "${_mppi_acados_lib_dir}")
   endfunction()
 
-  # pluginlib_export_plugin_description_file() can pull trajectory_modifier plugin
-  # DSOs onto executable link lines. Link utils after those DSOs — never
-  # ${autoware_trajectory_modifier_LIBRARIES}, which expands to thousands of libs.
-  function(mppi_link_trajectory_modifier_utils target)
-    if(NOT _mppi_lib_trajectory_modifier_utils)
-      return()
-    endif()
-    if(UNIX AND NOT APPLE)
-      target_link_libraries(${target}
-        "-Wl,--push-state" "-Wl,--no-as-needed" ${_mppi_lib_trajectory_modifier_utils}
-        "-Wl,--pop-state")
-    else()
-      target_link_libraries(${target} ${_mppi_lib_trajectory_modifier_utils})
-    endif()
-  endfunction()
-
   find_package(OpenGL REQUIRED)
   find_package(glfw3 REQUIRED)
 
@@ -347,7 +331,6 @@ if(CUDA_AVAIL)
     nav_msgs::nav_msgs__rosidl_generator_cpp
   )
   mppi_link_acados_runtime(mppi_offline_retune)
-  mppi_link_trajectory_modifier_utils(mppi_offline_retune)
   set_target_properties(mppi_offline_retune PROPERTIES
     CXX_STANDARD 17
     POSITION_INDEPENDENT_CODE ON
@@ -370,7 +353,6 @@ if(CUDA_AVAIL)
     nav_msgs::nav_msgs__rosidl_generator_cpp
   )
   mppi_link_acados_runtime(mppi_open_loop_line_sim)
-  mppi_link_trajectory_modifier_utils(mppi_open_loop_line_sim)
   set_target_properties(mppi_open_loop_line_sim PROPERTIES
     CXX_STANDARD 17
     POSITION_INDEPENDENT_CODE ON
