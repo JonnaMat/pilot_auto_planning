@@ -31,6 +31,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -52,6 +53,38 @@ namespace
 {
 // Ego velocity [m/s] written into the model input while the start service is enabled.
 constexpr float start_service_ego_velocity_mps = 1.0F;
+
+// Runs the function at the end of the scope unless it ran already (run()), and not while an
+// exception unwinds the scope.
+class RunAtScopeExit
+{
+public:
+  explicit RunAtScopeExit(std::function<void()> function)
+  : function_(std::move(function)), uncaught_exceptions_(std::uncaught_exceptions())
+  {
+  }
+  ~RunAtScopeExit()
+  {
+    if (std::uncaught_exceptions() == uncaught_exceptions_) {
+      run();
+    }
+  }
+  RunAtScopeExit(const RunAtScopeExit &) = delete;
+  RunAtScopeExit & operator=(const RunAtScopeExit &) = delete;
+
+  void run()
+  {
+    if (function_) {
+      const auto function = std::move(function_);
+      function_ = nullptr;
+      function();
+    }
+  }
+
+private:
+  std::function<void()> function_;
+  int uncaught_exceptions_;
+};
 }  // namespace
 
 MLPlanner::MLPlanner(const rclcpp::NodeOptions & options)
@@ -627,33 +660,26 @@ SetParametersResult MLPlanner::on_parameter(const std::vector<rclcpp::Parameter>
   return result;
 }
 
-void MLPlanner::publish_first_traffic_light_on_route() const
-{
-  const auto msg = core_->get_first_traffic_light_on_route();
-  pub_traffic_signal_->publish(msg);
-}
-
-void MLPlanner::publish_debug_markers(
+MLPlanner::DebugMarkers MLPlanner::build_debug_markers(
   const TensorMap & input_data_map, const Eigen::Matrix4d & ego_to_map_transform,
   const rclcpp::Time & timestamp) const
 {
+  DebugMarkers markers;
   if (debug_params_.publish_debug_route) {
     auto lifetime = rclcpp::Duration::from_seconds(0.2);
     // All waypoints of one batch entry as one polyline
-    auto route_markers = utils::create_map_polyline_marker(
+    markers.route = utils::create_map_polyline_marker(
       ego_to_map_transform, input_data_map.at("route_waypoints"),
       {1, 1, NUM_ROUTE_WAYPOINTS, ROUTE_WAYPOINTS_SHAPE[2]}, timestamp, lifetime,
       {0.8f, 0.8f, 0.8f, 0.8f}, "route_waypoints", "map");
-    pub_route_marker_->publish(route_markers);
   }
 
   if (debug_params_.publish_debug_map) {
     auto lifetime = rclcpp::Duration::from_seconds(0.2);
-    auto lane_markers = utils::create_lane_marker(
+    markers.lane = utils::create_lane_marker(
       ego_to_map_transform, input_data_map.at("lanes"),
       std::vector<int64_t>(LANES_SHAPE.begin(), LANES_SHAPE.end()), timestamp, lifetime,
       {0.1, 0.1, 0.7, 0.8}, "map");
-    pub_lane_marker_->publish(lane_markers);
   }
 
   if (debug_params_.publish_debug_linestrings) {
@@ -669,8 +695,43 @@ void MLPlanner::publish_debug_markers(
     map_markers.markers.insert(
       map_markers.markers.end(), road_border_markers.markers.begin(),
       road_border_markers.markers.end());
-    pub_linestring_marker_->publish(map_markers);
+    markers.linestring = std::move(map_markers);
   }
+  return markers;
+}
+
+TensorMap MLPlanner::copy_debug_marker_inputs(const TensorMap & input_data_map) const
+{
+  TensorMap copy;
+  if (debug_params_.publish_debug_route) {
+    copy.emplace("route_waypoints", input_data_map.at("route_waypoints"));
+  }
+  if (debug_params_.publish_debug_map) {
+    copy.emplace("lanes", input_data_map.at("lanes"));
+  }
+  if (debug_params_.publish_debug_linestrings) {
+    copy.emplace("stop_lines", input_data_map.at("stop_lines"));
+    copy.emplace("road_borders", input_data_map.at("road_borders"));
+  }
+  return copy;
+}
+
+void MLPlanner::publish_debug_after_outputs(
+  const TensorMap & marker_inputs, const Eigen::Matrix4d & ego_to_map_transform,
+  const rclcpp::Time & timestamp) const
+{
+  const DebugMarkers markers = build_debug_markers(marker_inputs, ego_to_map_transform, timestamp);
+  if (markers.route) {
+    pub_route_marker_->publish(*markers.route);
+  }
+  if (markers.lane) {
+    pub_lane_marker_->publish(*markers.lane);
+  }
+  if (markers.linestring) {
+    pub_linestring_marker_->publish(*markers.linestring);
+  }
+  const auto traffic_signal = core_->get_first_traffic_light_on_route();
+  pub_traffic_signal_->publish(traffic_signal);
 }
 
 void MLPlanner::on_timer()
@@ -769,10 +830,15 @@ void MLPlanner::on_timer()
     }
   }
 
+  // The debug markers and the traffic light debug are published after the planner outputs, or
+  // when the cycle ends early. The tensors the markers read are copied here because
+  // normalization below changes input_data_map in place.
   const Eigen::Matrix4d ego_to_map_transform = utils::pose_to_matrix4d(core_->ego_pose());
-  publish_debug_markers(input_data_map, ego_to_map_transform, frame_time);
-
-  publish_first_traffic_light_on_route();
+  RunAtScopeExit debug_after_outputs([this,
+                                      marker_inputs = copy_debug_marker_inputs(input_data_map),
+                                      ego_to_map_transform, frame_time]() {
+    publish_debug_after_outputs(marker_inputs, ego_to_map_transform, frame_time);
+  });
 
   // Calculate and record metrics for diagnostics using core
   diagnostics_inference_->add_key_value(
@@ -848,6 +914,7 @@ void MLPlanner::on_timer()
   // they are published either way.
   pub_objects_->publish(planner_output.predicted_objects);
   pub_turn_indicators_->publish(planner_output.turn_indicators_command);
+  debug_after_outputs.run();
 
   const auto & avoidance_debug = planner_output.avoidance_debug;
   if (avoidance_debug.active) {

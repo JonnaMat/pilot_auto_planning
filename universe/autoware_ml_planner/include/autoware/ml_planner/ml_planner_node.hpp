@@ -46,6 +46,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -104,8 +105,8 @@ struct MLPlannerPlanningFactorParams
  * - load_model: Load TensorRT model via core.
  * - on_timer: Timer callback for periodic processing and publishing.
  * - on_map: Callback for receiving and processing map data.
- * - publish_debug_markers: Publish visualization markers for debugging.
- * - publish_first_traffic_light_on_route: Publish first traffic light for debug.
+ * - publish_debug_after_outputs: Publish visualization markers and the first traffic light for
+ *   debug, after the planner outputs.
  * - on_parameter: Callback for dynamic parameter updates.
  *
  * @section Internal State
@@ -145,20 +146,34 @@ private:
    */
   void on_map(const HADMapBin::ConstSharedPtr map_msg);
 
+  /// Visualization markers for debugging (each set only when its debug parameter is on).
+  struct DebugMarkers
+  {
+    std::optional<MarkerArray> route;
+    std::optional<MarkerArray> lane;
+    std::optional<MarkerArray> linestring;
+  };
+
   /**
-   * @brief Publish visualization markers for debugging.
-   * @param input_data_map Input data used for inference.
+   * @brief Build the visualization markers for debugging.
+   * @param input_data_map Input data used for inference (before normalization).
    * @param ego_to_map_transform Transform from ego to map frame for visualization.
    */
-  void publish_debug_markers(
+  DebugMarkers build_debug_markers(
     const TensorMap & input_data_map, const Eigen::Matrix4d & ego_to_map_transform,
     const rclcpp::Time & timestamp) const;
 
+  /// Copy of the input tensors build_debug_markers() reads (normalization changes them in place).
+  TensorMap copy_debug_marker_inputs(const TensorMap & input_data_map) const;
+
   /**
-   * @brief Publish the first traffic light on the route (from ego forward) for debug.
-   * @param frame_context Context of the current frame (ego pose).
+   * @brief Publish the debug markers and the first traffic light on the route (from ego forward),
+   * after the planner outputs.
+   * @param marker_inputs Copy of the input tensors the markers read (before normalization).
    */
-  void publish_first_traffic_light_on_route() const;
+  void publish_debug_after_outputs(
+    const TensorMap & marker_inputs, const Eigen::Matrix4d & ego_to_map_transform,
+    const rclcpp::Time & timestamp) const;
 
   /**
    * @brief Publish planning factors (stop/slowdown) derived from the trajectory.
