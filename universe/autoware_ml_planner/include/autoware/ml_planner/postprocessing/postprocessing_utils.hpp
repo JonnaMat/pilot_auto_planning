@@ -53,9 +53,10 @@ using unique_identifier_msgs::msg::UUID;
  *
  * @param prediction The raw tensor prediction output (x, y, cos(yaw), sin(yaw) for each timestep).
  * @param transform_ego_to_map The transformation matrix from ego to map coordinates.
- * @param num_used_agents Only agents [0, num_used_agents) of each batch are parsed (ego is 0,
- * the selected neighbors follow); the others are left as empty timestep vectors.
- * @return A 3D vector structure: [batch][agent][timestep] -> Eigen::Matrix4d (4x4 pose matrix).
+ * @param num_used_agents Only agents [0, num_used_agents) of each batch are parsed and returned
+ * (ego is 0, the selected neighbors follow).
+ * @return A 3D vector structure: [batch][agent < num_used_agents][timestep] -> Eigen::Matrix4d
+ * (4x4 pose matrix).
  */
 std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parse_predictions(
   const std::vector<float> & prediction, const Eigen::Matrix4d & transform_ego_to_map,

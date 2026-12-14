@@ -102,13 +102,14 @@ std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parse_predictions(
       ") is smaller than required (" + std::to_string(required_size) + ")");
   }
 
-  // Structure: batch -> agent -> timestep -> pose (unused agents: no timesteps)
+  // Structure: batch -> agent -> timestep -> pose (agents [0, num_used_agents) only)
   std::vector<std::vector<std::vector<Eigen::Matrix4d>>> parsed_predictions(
-    batch_size, std::vector<std::vector<Eigen::Matrix4d>>(MAX_NUM_AGENTS));
+    batch_size,
+    std::vector<std::vector<Eigen::Matrix4d>>(
+      num_used_agents, std::vector<Eigen::Matrix4d>(OUTPUT_T, Eigen::Matrix4d::Identity())));
 
   for (int64_t batch_idx = 0; batch_idx < batch_size; ++batch_idx) {
     for (int64_t agent_idx = 0; agent_idx < num_used_agents; ++agent_idx) {
-      parsed_predictions[batch_idx][agent_idx].assign(OUTPUT_T, Eigen::Matrix4d::Identity());
       for (int64_t time_idx = 0; time_idx < OUTPUT_T; ++time_idx) {
         const int64_t pred_base_idx =
           (batch_idx * MAX_NUM_AGENTS * OUTPUT_T + agent_idx * OUTPUT_T + time_idx) * POSE_DIM;
